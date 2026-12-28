@@ -25,6 +25,35 @@ const CHEER_PRESETS = [
 const STORAGE_ME_KEY = "75soft_me";
 const STORAGE_THEME_KEY = "75soft_theme";
 
+const TIME_ZONES = [
+  { id: "America/Chicago", label: "Central (CST / CDT)" },
+  { id: "America/New_York", label: "Eastern (EST / EDT)" },
+  { id: "America/Denver", label: "Mountain (MST / MDT)" },
+  { id: "America/Los_Angeles", label: "Pacific (PST / PDT)" },
+  { id: "UTC", label: "UTC" },
+];
+
+function shortTzLabel(tz) {
+  const map = {
+    "America/Chicago": "CST",
+    "America/New_York": "EST",
+    "America/Denver": "MST",
+    "America/Los_Angeles": "PST",
+    UTC: "UTC",
+  };
+  return map[tz] || tz;
+}
+
+function formatTime12h(hhmm) {
+  const [hStr, mStr] = String(hhmm || "23:59").split(":");
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return "11:59 PM";
+  const period = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${String(m).padStart(2, "0")} ${period}`;
+}
+
 // Standardized 24x24 viewBox, uniform 1.85px rounded stroke optics
 const ICONS = {
   check: `<svg class="icon-20" viewBox="0 0 24 24" fill="none"><path d="M5 12.6l4.6 4.6L19 7.8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
@@ -296,14 +325,88 @@ function setSaveStatus(mode, text) {
 
 async function api(url, options = {}) {
   const res = await fetch(url, {
+    credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
     ...options,
   });
   const body = await res.json().catch(() => ({}));
+  if (res.status === 401 && !url.startsWith("/api/auth/")) {
+    showPasscodeGate();
+    throw new Error(body.error || "Passcode required");
+  }
   if (!res.ok) {
     throw new Error(body.error || `Request failed (${res.status})`);
   }
   return body;
+}
+
+function showPasscodeGate() {
+  const gate = document.getElementById("passcodeGate");
+  const input = document.getElementById("passcodeInput");
+  if (!gate) return;
+  gate.classList.remove("hidden");
+  document.getElementById("passcodeError")?.classList.add("hidden");
+  setTimeout(() => input?.focus(), 60);
+}
+
+function hidePasscodeGate() {
+  document.getElementById("passcodeGate")?.classList.add("hidden");
+}
+
+function bindPasscodeGate() {
+  const input = document.getElementById("passcodeInput");
+  const btn = document.getElementById("passcodeSubmitBtn");
+  const card = document.getElementById("passcodeCard");
+  const errEl = document.getElementById("passcodeError");
+  if (!input || !btn) return;
+
+  const submit = async () => {
+    const code = input.value.replace(/\D/g, "").slice(0, 4);
+    input.value = code;
+    if (code.length < 4) return;
+    btn.disabled = true;
+    errEl?.classList.add("hidden");
+    try {
+      await api("/api/auth/verify", {
+        method: "POST",
+        body: JSON.stringify({ passcode: code }),
+      });
+      hidePasscodeGate();
+      await loadState();
+    } catch {
+      errEl?.classList.remove("hidden");
+      card?.classList.remove("is-shake");
+      void card?.offsetWidth;
+      card?.classList.add("is-shake");
+      input.value = "";
+      input.focus();
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  input.addEventListener("input", () => {
+    input.value = input.value.replace(/\D/g, "").slice(0, 4);
+    errEl?.classList.add("hidden");
+    if (input.value.length === 4) submit();
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") submit();
+  });
+  btn.addEventListener("click", submit);
+}
+
+async function initApp() {
+  try {
+    const auth = await api("/api/auth/status");
+    if (auth.required && !auth.authenticated) {
+      showPasscodeGate();
+      return;
+    }
+    await loadState();
+  } catch (err) {
+    showToast(`Load error: ${err.message}`);
+  }
 }
 
 async function loadState() {
@@ -643,20 +746,44 @@ function renderTodayView() {
           >${ICONS.check}</button>
         </div>
         <div class="meter-row">
-          <div class="big-readout tabular">${Number(entry.pagesRead) || 0}<span>/ 10 pg</span></div>
+          <div class="big-readout tabular" id="pagesReadout">${Number(entry.pagesRead) || 0}<span>/ 10 pg</span></div>
           <div class="ctrl-group">
             <button type="button" class="ctrl-btn" data-pages-delta="-1" aria-label="Minus 1 page" ${disabledAttr}>−1</button>
             <button type="button" class="ctrl-btn" data-pages-delta="1" aria-label="Plus 1 page" ${disabledAttr}>+1</button>
-            <button type="button" class="ctrl-btn" data-pages-delta="5" aria-label="Plus 5 pages" ${disabledAttr}>+5</button>
-            <button type="button" class="ctrl-btn is-accent" data-pages-set="10" ${disabledAttr}>10</button>
+            <button type="button" class="ctrl-btn is-accent" data-pages-delta="5" aria-label="Plus 5 pages" ${disabledAttr}>+5</button>
           </div>
         </div>
-        <div class="progress-track"><div class="progress-fill" style="width:${pagesPct}%"></div></div>
+        <div class="slider-wrap">
+          <input
+            type="range"
+            id="pagesSlider"
+            class="glass-slider"
+            min="0"
+            max="10"
+            step="1"
+            value="${Math.min(10, Number(entry.pagesRead) || 0)}"
+            style="--pct:${pagesPct}%"
+            aria-label="Pages read slider"
+            ${disabledAttr}
+          />
+        </div>
+        <div class="book-row">
+          <span class="book-row-label">Reading</span>
+          <input
+            type="text"
+            class="book-input"
+            id="currentBookInput"
+            maxlength="80"
+            placeholder="${isReadOnly ? (member.currentBook ? "" : "No book added yet") : "What book are you reading?"}"
+            value="${escapeHtml(member.currentBook || "")}"
+            ${isReadOnly ? "readonly" : ""}
+          />
+        </div>
       </article>
 
       <!-- 4. Drink 3 L Water -->
       <article class="ticker-card glass-card ${waterDone ? "is-done" : ""} ${roClass}" style="--tile-accent: var(--accent-azure);">
-        <div class="water-liquid" style="height:${waterPct}%;" aria-hidden="true"></div>
+        <div class="water-liquid" id="waterLiquid" style="height:${waterPct}%;" aria-hidden="true"></div>
         <div class="ticker-top">
           <div class="ticker-heading">
             <div class="ticker-icon">${ICONS.droplet}</div>
@@ -675,14 +802,27 @@ function renderTodayView() {
           >${ICONS.check}</button>
         </div>
         <div class="meter-row">
-          <div class="big-readout tabular">${Number(entry.waterLiters || 0).toFixed(1)}<span>/ 3.0 L</span></div>
+          <div class="big-readout tabular" id="waterReadout">${Number(entry.waterLiters || 0).toFixed(1)}<span>/ 3.0 L</span></div>
           <div class="ctrl-group">
             <button type="button" class="ctrl-btn" data-water-delta="-0.5" aria-label="Minus 0.5 liters" ${disabledAttr}>−0.5</button>
             <button type="button" class="ctrl-btn is-accent" data-water-delta="0.5" aria-label="Plus 0.5 liters" ${disabledAttr}>+0.5 L</button>
             <button type="button" class="ctrl-btn" data-water-set="3" ${disabledAttr}>3 L</button>
           </div>
         </div>
-        <div class="progress-track"><div class="progress-fill" style="width:${waterPct}%"></div></div>
+        <div class="slider-wrap">
+          <input
+            type="range"
+            id="waterSlider"
+            class="glass-slider"
+            min="0"
+            max="3"
+            step="0.25"
+            value="${Math.min(3, Number(entry.waterLiters) || 0)}"
+            style="--pct:${waterPct}%"
+            aria-label="Water liters slider"
+            ${disabledAttr}
+          />
+        </div>
       </article>
 
       <!-- 5. Mindful Eating (Single Clear Cheat-Meal Mental Model) -->
@@ -846,6 +986,61 @@ function renderTodayView() {
     });
   });
 
+  // Live interactive sliders (Pages & Water)
+  const pagesSlider = container.querySelector("#pagesSlider");
+  if (pagesSlider) {
+    pagesSlider.addEventListener("input", () => {
+      const val = Number(pagesSlider.value);
+      pagesSlider.style.setProperty("--pct", `${Math.min(100, Math.round((val / 10) * 100))}%`);
+      const readout = container.querySelector("#pagesReadout");
+      if (readout) readout.innerHTML = `${val}<span>/ 10 pg</span>`;
+    });
+    pagesSlider.addEventListener("change", () => {
+      patchEntry(member.id, day, { pagesRead: Number(pagesSlider.value) });
+    });
+  }
+
+  const waterSlider = container.querySelector("#waterSlider");
+  if (waterSlider) {
+    waterSlider.addEventListener("input", () => {
+      const val = Math.round(Number(waterSlider.value) * 10) / 10;
+      const pct = Math.min(100, Math.round((val / 3) * 100));
+      waterSlider.style.setProperty("--pct", `${pct}%`);
+      const readout = container.querySelector("#waterReadout");
+      if (readout) readout.innerHTML = `${val.toFixed(1)}<span>/ 3.0 L</span>`;
+      const liquid = container.querySelector("#waterLiquid");
+      if (liquid) liquid.style.height = `${pct}%`;
+    });
+    waterSlider.addEventListener("change", () => {
+      patchEntry(member.id, day, { waterLiters: Math.round(Number(waterSlider.value) * 10) / 10 });
+    });
+  }
+
+  const bookInput = container.querySelector("#currentBookInput");
+  if (bookInput) {
+    const commitBook = async () => {
+      const val = bookInput.value.trim();
+      if (val === (member.currentBook || "")) return;
+      setSaveStatus("saving", "Saving");
+      try {
+        const res = await api(`/api/members/${encodeURIComponent(member.id)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ currentBook: val }),
+        });
+        appState.data = res.state;
+        setSaveStatus("saved", "Saved");
+        renderAll();
+      } catch (err) {
+        setSaveStatus("error", "Error");
+        showToast(err.message);
+      }
+    };
+    bookInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") bookInput.blur();
+    });
+    bookInput.addEventListener("blur", commitBook);
+  }
+
   // Single clear mental model: turning Cheat Meal ON auto-marks Mindful Eating
   // if within the weekly 2/week allowance (and flags over-budget otherwise).
   container.querySelector("#cheatSwitch")?.addEventListener("click", () => {
@@ -946,6 +1141,9 @@ function renderCalendarView() {
     `);
   }
 
+  const overallPct = Math.round((stats.perfectDays / 75) * 100);
+  const daysLeft = Math.max(0, 75 - stats.perfectDays);
+
   container.innerHTML = `
     <div class="page-header">
       <h1 class="page-title">75 Days</h1>
@@ -954,22 +1152,38 @@ function renderCalendarView() {
 
     <div class="member-scroller">${memberPills}</div>
 
-    <div class="stat-grid">
-      <div class="stat-card glass-card">
-        <div class="stat-label">Perfect Days</div>
-        <div class="stat-value tabular">${stats.perfectDays}<span> / 75</span></div>
+    <div class="overall-card glass-card">
+      <div class="overall-head">
+        <span class="overall-label">Overall Progress</span>
+        <span class="overall-pct tabular">${stats.perfectDays} / 75 · ${overallPct}%</span>
       </div>
-      <div class="stat-card glass-card">
-        <div class="stat-label">Current Streak</div>
-        <div class="stat-value tabular">${stats.currentStreak}<span> days</span></div>
+      <div class="overall-track" role="progressbar" aria-valuenow="${stats.perfectDays}" aria-valuemin="0" aria-valuemax="75">
+        <div class="overall-fill" style="width:${overallPct}%"></div>
+        <span class="overall-tick" style="left:33.33%"></span>
+        <span class="overall-tick" style="left:66.66%"></span>
       </div>
-      <div class="stat-card glass-card">
-        <div class="stat-label">Total Water</div>
-        <div class="stat-value tabular">${stats.totalWater}<span> L</span></div>
+      <div class="overall-foot tabular">
+        <span>${daysLeft} ${daysLeft === 1 ? "day" : "days"} remaining</span>
+        <span>Ends ${escapeHtml(formatShortDate(ch.startDate, 75))}</span>
       </div>
-      <div class="stat-card glass-card">
-        <div class="stat-label">Pages Read</div>
-        <div class="stat-value tabular">${stats.totalPages}<span> pg</span></div>
+    </div>
+
+    <div class="stat-strip glass-card">
+      <div class="stat-cell">
+        <span class="stat-cell-label">Perfect</span>
+        <span class="stat-cell-val tabular">${stats.perfectDays}<span>/75</span></span>
+      </div>
+      <div class="stat-cell">
+        <span class="stat-cell-label">Streak</span>
+        <span class="stat-cell-val tabular">${stats.currentStreak}<span>d</span></span>
+      </div>
+      <div class="stat-cell">
+        <span class="stat-cell-label">Water</span>
+        <span class="stat-cell-val tabular">${stats.totalWater}<span>L</span></span>
+      </div>
+      <div class="stat-cell">
+        <span class="stat-cell-label">Pages</span>
+        <span class="stat-cell-val tabular">${stats.totalPages}</span>
       </div>
     </div>
 
@@ -1057,6 +1271,11 @@ function renderCrewView() {
               .join("")}
           </div>
 
+          ${
+            m.currentBook
+              ? `<div class="crew-book-line">${ICONS.book.replace('icon-22', 'icon-16')}<span>${escapeHtml(m.currentBook)}</span></div>`
+              : ""
+          }
           ${e.note ? `<p class="crew-note">“${escapeHtml(e.note)}”</p>` : ""}
 
           <div class="crew-actions">
@@ -1155,6 +1374,7 @@ function openIdentitySheet(isFirstRun = false) {
   let pickedAccent = findMember(pickedId)?.accent || ACCENTS[0];
   let draftName = findMember(pickedId)?.name === "You" ? "" : findMember(pickedId)?.name || "";
   let draftAvatar = findMember(pickedId)?.avatarDataUrl || null;
+  let draftBook = findMember(pickedId)?.currentBook || "";
 
   const renderContent = () => {
     const tiles = members
@@ -1225,6 +1445,17 @@ function openIdentitySheet(isFirstRun = false) {
             />
           </div>
           <div class="field-group">
+            <label class="field-label" for="onboardBookInput">Currently reading (optional)</label>
+            <input
+              type="text"
+              class="field-input"
+              id="onboardBookInput"
+              maxlength="80"
+              placeholder="e.g. Atomic Habits"
+              value="${escapeHtml(draftBook)}"
+            />
+          </div>
+          <div class="field-group">
             <span class="field-label">Ring color</span>
             <div class="swatch-row">
               ${ACCENTS.map(
@@ -1254,6 +1485,10 @@ function openIdentitySheet(isFirstRun = false) {
       }
     });
 
+    body.querySelector("#onboardBookInput")?.addEventListener("input", (e) => {
+      draftBook = e.target.value;
+    });
+
     body.querySelector("#onboardPhotoInput")?.addEventListener("change", async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
@@ -1278,6 +1513,7 @@ function openIdentitySheet(isFirstRun = false) {
         pickedAccent = m?.accent || ACCENTS[0];
         draftName = m?.name === "You" ? "" : m?.name || "";
         draftAvatar = m?.avatarDataUrl || null;
+        draftBook = m?.currentBook || "";
         renderContent();
       });
     });
@@ -1287,6 +1523,7 @@ function openIdentitySheet(isFirstRun = false) {
       pickedAccent = ACCENTS[members.length % ACCENTS.length];
       draftName = "";
       draftAvatar = null;
+      draftBook = "";
       renderContent();
       setTimeout(() => document.getElementById("onboardNameInput")?.focus(), 40);
     });
@@ -1311,7 +1548,7 @@ function openIdentitySheet(isFirstRun = false) {
           }
           const res = await api("/api/members", {
             method: "POST",
-            body: JSON.stringify({ name: cleaned, accent: pickedAccent, avatarDataUrl: draftAvatar }),
+            body: JSON.stringify({ name: cleaned, accent: pickedAccent, avatarDataUrl: draftAvatar, currentBook: draftBook.trim() }),
           });
           appState.data = res.state;
           appState.meId = res.member.id;
@@ -1330,11 +1567,12 @@ function openIdentitySheet(isFirstRun = false) {
         const changed =
           finalName !== target?.name ||
           pickedAccent.toLowerCase() !== target?.accent.toLowerCase() ||
-          draftAvatar !== (target?.avatarDataUrl || null);
+          draftAvatar !== (target?.avatarDataUrl || null) ||
+          draftBook.trim() !== (target?.currentBook || "");
         if (changed) {
           const res = await api(`/api/members/${encodeURIComponent(pickedId)}`, {
             method: "PATCH",
-            body: JSON.stringify({ name: finalName, accent: pickedAccent, avatarDataUrl: draftAvatar }),
+            body: JSON.stringify({ name: finalName, accent: pickedAccent, avatarDataUrl: draftAvatar, currentBook: draftBook.trim() }),
           });
           appState.data = res.state;
         }
@@ -1475,6 +1713,14 @@ function openSettingsSheet() {
             <span>75 consecutive days · starts ${escapeHtml(formatDayDate(ch.startDate, 1))}</span>
           </div>
         </div>
+        <div class="field-group">
+          <label class="field-label" for="chTzInput">Timezone</label>
+          <select class="field-input" id="chTzInput">
+            ${TIME_ZONES.map(
+              (tz) => `<option value="${tz.id}" ${(ch.timeZone || "America/Chicago") === tz.id ? "selected" : ""}>${tz.label}</option>`
+            ).join("")}
+          </select>
+        </div>
         <div class="toggle-line">
           <span>Auto-sync day to calendar</span>
           <button
@@ -1495,6 +1741,11 @@ function openSettingsSheet() {
 
       <div class="settings-section">
         <h3>Google Sheets Sync</h3>
+        ${
+          sheets.spreadsheetUrl
+            ? `<a href="${escapeHtml(sheets.spreadsheetUrl)}" target="_blank" rel="noopener noreferrer" class="soft-btn" style="text-decoration:none;height:40px;width:100%;">Open Google Sheet ↗</a>`
+            : ""
+        }
         <div class="field-group">
           <label class="field-label" for="sheetsUrlInput">Apps Script Web App URL</label>
           <input
@@ -1507,7 +1758,7 @@ function openSettingsSheet() {
         </div>
         <div class="inline-row">
           <div class="field-group" style="flex:1;">
-            <label class="field-label" for="sheetsSecretInput">Shared secret (optional)</label>
+            <label class="field-label" for="sheetsSecretInput">Shared secret</label>
             <input
               type="password"
               class="field-input"
@@ -1515,13 +1766,13 @@ function openSettingsSheet() {
               placeholder="${sheets.hasSecret ? "Saved" : "Optional secret"}"
             />
           </div>
-          <div class="field-group" style="width:116px;">
-            <label class="field-label" for="sheetsTimeInput">End of day</label>
-            <input type="time" class="field-input tabular" id="sheetsTimeInput" value="${escapeHtml(sheets.endOfDayTime || "23:55")}" />
+          <div class="field-group" style="width:128px;">
+            <label class="field-label" for="sheetsTimeInput">Sync (${escapeHtml(shortTzLabel(ch.timeZone || "America/Chicago"))})</label>
+            <input type="time" class="field-input tabular" id="sheetsTimeInput" value="${escapeHtml(sheets.endOfDayTime || "23:59")}" />
           </div>
         </div>
         <div class="toggle-line">
-          <span>Auto-sync at end of day</span>
+          <span>Auto-sync at ${escapeHtml(formatTime12h(sheets.endOfDayTime || "23:59"))} ${escapeHtml(shortTzLabel(ch.timeZone || "America/Chicago"))}</span>
           <button
             type="button"
             class="ios-switch ${sheets.autoSyncEnabled ? "is-on" : ""}"
@@ -1574,9 +1825,8 @@ function openSettingsSheet() {
             Import JSON
             <input type="file" accept="application/json" id="importFileInput" class="hidden" />
           </label>
-          <button type="button" class="crew-action-btn" id="restoreDemoBtn">Sample week</button>
-          <button type="button" class="danger-btn" style="height:44px;" id="startFreshBtn">Start fresh</button>
         </div>
+        <button type="button" class="danger-btn" style="height:44px;width:100%;" id="startFreshBtn">Reset all entries to Day 1</button>
       </div>
     `
   );
@@ -1630,6 +1880,7 @@ function openSettingsSheet() {
       const patch = {
         title: body.querySelector("#chTitleInput").value.trim(),
         startDate: body.querySelector("#chStartInput").value,
+        timeZone: body.querySelector("#chTzInput").value,
         autoSyncDay,
         activeDay: Number(body.querySelector("#chActiveDayInput").value),
       };
@@ -1652,7 +1903,7 @@ function openSettingsSheet() {
       const secretVal = body.querySelector("#sheetsSecretInput").value.trim();
       const payload = {
         webhookUrl: body.querySelector("#sheetsUrlInput").value.trim(),
-        endOfDayTime: body.querySelector("#sheetsTimeInput").value || "23:55",
+        endOfDayTime: body.querySelector("#sheetsTimeInput").value || "23:59",
         autoSyncEnabled: sheetsAutoEnabled,
       };
       if (secretVal) payload.secret = secretVal;
@@ -1675,7 +1926,7 @@ function openSettingsSheet() {
       if (webhookUrl !== (sheets.webhookUrl || "") || secretVal) {
         const cfgPayload = {
           webhookUrl,
-          endOfDayTime: body.querySelector("#sheetsTimeInput").value || "23:55",
+          endOfDayTime: body.querySelector("#sheetsTimeInput").value || "23:59",
           autoSyncEnabled: sheetsAutoEnabled,
         };
         if (secretVal) cfgPayload.secret = secretVal;
@@ -1804,29 +2055,14 @@ function openSettingsSheet() {
     }
   });
 
-  body.querySelector("#restoreDemoBtn")?.addEventListener("click", async () => {
-    try {
-      const res = await api("/api/reset", { method: "POST", body: JSON.stringify({ mode: "demo" }) });
-      appState.data = res.state;
-      appState.selectedDay = res.state.challenge.activeDay;
-      appState.selectedMemberId = res.state.members[0].id;
-      appState.calendarMemberId = res.state.members[0].id;
-      closeSheet();
-      renderAll();
-      showToast("Sample week restored");
-    } catch (err) {
-      showToast(err.message);
-    }
-  });
-
   body.querySelector("#startFreshBtn")?.addEventListener("click", async () => {
     try {
-      const res = await api("/api/reset", { method: "POST", body: JSON.stringify({ mode: "fresh" }) });
+      const res = await api("/api/reset", { method: "POST", body: JSON.stringify({}) });
       appState.data = res.state;
       appState.selectedDay = 1;
       closeSheet();
       renderAll();
-      showToast("Fresh start ready on Day 1");
+      showToast("All entries cleared to Day 1");
     } catch (err) {
       showToast(err.message);
     }
@@ -1869,5 +2105,6 @@ if ("serviceWorker" in navigator) {
 }
 
 applyTheme(localStorage.getItem(STORAGE_THEME_KEY) || "light");
+bindPasscodeGate();
 bindEvents();
-loadState().catch((err) => showToast(`Load error: ${err.message}`));
+initApp();

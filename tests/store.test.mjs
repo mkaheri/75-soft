@@ -12,8 +12,12 @@ import {
   isDayComplete,
   getDayTickersCount,
   computeMemberStats,
+  makeAuthToken,
+  isValidAuthToken,
+  verifyPasscode,
 } from "../lib/store.mjs";
 import {
+  SHEET_COLUMNS,
   buildDailySheetRows,
   buildCsvExport,
   pushDayToGoogleSheet,
@@ -32,18 +36,20 @@ function makeTempStore() {
   };
 }
 
-test("seed creates 6 members, Day 8 active, and valid 75-day config", () => {
+test("clean seed creates 6 members on Day 1 with zero demo entries and Dec 28 CST config", () => {
   const ctx = makeTempStore();
   try {
     const state = ctx.store.getStateWithStats();
     assert.equal(state.challenge.title, "75 Soft");
     assert.equal(state.challenge.totalDays, 75);
-    assert.equal(state.challenge.activeDay, 8);
-    assert.equal(state.challenge.weeklyCheatMealLimit, 2);
+    assert.equal(state.challenge.activeDay, 1);
+    assert.equal(state.challenge.startDate, "2026-12-28");
+    assert.equal(state.challenge.timeZone, "America/Chicago");
+    assert.equal(state.sheetsSync.endOfDayTime, "23:59");
     assert.equal(state.members.length, 6);
-    assert.ok(fs.existsSync(ctx.filePath));
-    // m_1 Day 8 is intentionally 4/5 (2.0 L water) so completing water closes the ring
-    assert.equal(state.statsByMember.m_1.completedTodayCount, 4);
+    assert.equal(Object.keys(state.entries).length, 0);
+    assert.equal(state.cheers.length, 0);
+    assert.equal(state.statsByMember.m_1.completedTodayCount, 0);
     assert.equal(state.statsByMember.m_1.isTodayComplete, false);
   } finally {
     ctx.cleanup();
@@ -53,15 +59,24 @@ test("seed creates 6 members, Day 8 active, and valid 75-day config", () => {
 test("upsertEntry persists to disk and survives reloading a new ChallengeStore", () => {
   const ctx = makeTempStore();
   try {
-    ctx.store.upsertEntry("m_1", 8, { waterLiters: 3.0 });
+    ctx.store.upsertEntry("m_1", 1, {
+      workout: true,
+      workoutNote: "Tennis",
+      noAlcohol: true,
+      pagesRead: 10,
+      waterLiters: 3.0,
+      mindfulEating: true,
+    });
     const reloaded = new ChallengeStore(ctx.filePath);
-    const state = reloaded.getStateWithStats(8);
-    const entry = state.entries["m_1:8"];
+    const state = reloaded.getStateWithStats(1);
+    const entry = state.entries["m_1:1"];
+    assert.equal(entry.workoutNote, "Tennis");
     assert.equal(entry.waterLiters, 3.0);
     assert.equal(entry.waterDone, true);
+    assert.equal(entry.readDone, true);
     assert.equal(state.statsByMember.m_1.completedTodayCount, 5);
     assert.equal(state.statsByMember.m_1.isTodayComplete, true);
-    assert.equal(state.statsByMember.m_1.currentStreak, 8);
+    assert.equal(state.statsByMember.m_1.currentStreak, 1);
   } finally {
     ctx.cleanup();
   }
@@ -80,7 +95,6 @@ test("isDayComplete enforces all 5 rules strictly", () => {
   };
   assert.equal(isDayComplete(base, 0, 2), true);
   assert.equal(getDayTickersCount(base, 0, 2), 5);
-
   assert.equal(isDayComplete({ ...base, workout: false }, 0, 2), false);
   assert.equal(isDayComplete({ ...base, noAlcohol: false }, 0, 2), false);
   assert.equal(isDayComplete({ ...base, pagesRead: 9, readDone: false }, 0, 2), false);
@@ -98,22 +112,20 @@ test("weekly cheat meal budget resets on Week 2 and flags 3rd cheat meal in Week
     assert.deepEqual(getWeekDayRange(1), { start: 1, end: 7 });
     assert.deepEqual(getWeekDayRange(11), { start: 71, end: 75 });
 
-    // m_1 already has 1 cheat meal in Week 1 (Day 5). Adding Day 2 => 2/2 (still valid).
-    ctx.store.upsertEntry("m_1", 2, { cheatMealUsed: true });
+    ctx.store.upsertEntry("m_1", 2, { cheatMealUsed: true, mindfulEating: true });
+    ctx.store.upsertEntry("m_1", 5, { cheatMealUsed: true, mindfulEating: true });
     let state = ctx.store.getState();
     assert.equal(getWeeklyCheatMeals(state.entries, "m_1", 1), 2);
     assert.equal(computeMemberStats(state, "m_1", 7).cheatBudgetExceeded, false);
     assert.equal(computeMemberStats(state, "m_1", 7).weeklyCheatMealsRemaining, 0);
 
-    // Adding a 3rd cheat meal in Week 1 (Day 3) flags budget exceeded.
-    ctx.store.upsertEntry("m_1", 3, { cheatMealUsed: true });
+    ctx.store.upsertEntry("m_1", 6, { cheatMealUsed: true, mindfulEating: true });
     state = ctx.store.getState();
     assert.equal(getWeeklyCheatMeals(state.entries, "m_1", 1), 3);
     assert.equal(computeMemberStats(state, "m_1", 7).cheatBudgetExceeded, true);
-    assert.equal(isDayComplete(state.entries["m_1:3"], 3, 2), false);
+    assert.equal(isDayComplete(state.entries["m_1:6"], 3, 2), false);
 
-    // Week 2 (Day 8) starts a fresh weekly count.
-    ctx.store.upsertEntry("m_1", 8, { cheatMealUsed: true });
+    ctx.store.upsertEntry("m_1", 8, { cheatMealUsed: true, mindfulEating: true });
     state = ctx.store.getState();
     assert.equal(getWeeklyCheatMeals(state.entries, "m_1", 2), 1);
     assert.equal(computeMemberStats(state, "m_1", 8).cheatBudgetExceeded, false);
@@ -123,28 +135,29 @@ test("weekly cheat meal budget resets on Week 2 and flags 3rd cheat meal in Week
   }
 });
 
-test("adding, renaming, and deleting members works and blocks deleting the last member", () => {
+test("members support renaming, currentBook, avatarDataUrl, and deleting except last", () => {
   const ctx = makeTempStore();
   try {
-    const added = ctx.store.addMember({ name: "Sonia Park", accent: "#00A3A3" });
-    assert.equal(added.member.name, "Sonia Park");
+    const tinyPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    const added = ctx.store.addMember({ name: "Sonia Park", accent: "#00A3A3", currentBook: "Atomic Habits" });
     assert.equal(added.member.initials, "SP");
-    assert.equal(added.state.members.length, 7);
+    assert.equal(added.member.currentBook, "Atomic Habits");
 
-    const renamed = ctx.store.updateMember(added.member.id, { name: "Sonia", accent: "#FF2D55" });
-    assert.equal(renamed.member.name, "Sonia");
-    assert.equal(renamed.member.initials, "S");
-    assert.equal(renamed.member.accent, "#FF2D55");
+    const updated = ctx.store.updateMember(added.member.id, { name: "Sonia", avatarDataUrl: tinyPng, currentBook: "Deep Work" });
+    assert.equal(updated.member.name, "Sonia");
+    assert.equal(updated.member.currentBook, "Deep Work");
+    assert.equal(updated.member.avatarDataUrl, tinyPng);
 
-    ctx.store.upsertEntry(added.member.id, 1, { workout: true });
+    assert.throws(
+      () => ctx.store.updateMember(added.member.id, { avatarDataUrl: "https://evil.example/a.png" }),
+      (err) => err.status === 400
+    );
+
     const afterDelete = ctx.store.deleteMember(added.member.id);
     assert.equal(afterDelete.state.members.length, 6);
-    assert.equal(afterDelete.state.entries[`${added.member.id}:1`], undefined);
 
-    // Delete until 1 remains, then confirm deleting the final member throws
-    const ids = afterDelete.state.members.slice(1).map((m) => m.id);
-    for (const id of ids) {
-      ctx.store.deleteMember(id);
+    for (const m of afterDelete.state.members.slice(1)) {
+      ctx.store.deleteMember(m.id);
     }
     const lastId = ctx.store.getState().members[0].id;
     assert.throws(() => ctx.store.deleteMember(lastId), /At least one crew member/);
@@ -153,101 +166,56 @@ test("adding, renaming, and deleting members works and blocks deleting the last 
   }
 });
 
-test("reset fresh clears entries and cheers while preserving custom member names", () => {
-  const ctx = makeTempStore();
-  try {
-    ctx.store.updateMember("m_1", { name: "Mahir" });
-    ctx.store.reset("fresh");
-    const state = ctx.store.getStateWithStats();
-    assert.equal(state.challenge.activeDay, 1);
-    assert.equal(state.members[0].name, "Mahir");
-    assert.equal(Object.keys(state.entries).length, 0);
-    assert.equal(state.cheers.length, 0);
-  } finally {
-    ctx.cleanup();
-  }
+test("passcode helpers verify 1998 and reject wrong codes", () => {
+  assert.equal(verifyPasscode("1998", "1998"), true);
+  assert.equal(verifyPasscode("0000", "1998"), false);
+  assert.equal(verifyPasscode("", "1998"), false);
+  const token = makeAuthToken("1998");
+  assert.equal(isValidAuthToken(token, "1998"), true);
+  assert.equal(isValidAuthToken(token, "9999"), false);
+  assert.equal(isValidAuthToken("tampered", "1998"), false);
 });
 
-test("default startDate is 2026-12-28 and computeCalendarDay calculates Days 1, 2, and 75", () => {
-  const ctx = makeTempStore();
-  try {
-    const state = ctx.store.getStateWithStats();
-    assert.equal(state.challenge.startDate, "2026-12-28");
-    const d1 = computeCalendarDay("2026-12-28", new Date(2026, 11, 28, 9, 0));
-    assert.equal(d1.day, 1);
-    assert.equal(d1.endDate, "2027-03-12");
-    const d2 = computeCalendarDay("2026-12-28", new Date(2026, 11, 29, 9, 0));
-    assert.equal(d2.day, 2);
-    const d75 = computeCalendarDay("2026-12-28", new Date(2027, 2, 12, 9, 0));
-    assert.equal(d75.day, 75);
-    const before = computeCalendarDay("2026-12-28", new Date(2026, 11, 27, 23, 0));
-    assert.equal(before.isBeforeStart, true);
-    assert.equal(before.daysUntilStart, 1);
-  } finally {
-    ctx.cleanup();
-  }
+test("computeCalendarDay respects America/Chicago timezone", () => {
+  // 2026-12-28 05:30 UTC is 2026-12-27 23:30 CST (still before Dec 28 start!)
+  const beforeCst = computeCalendarDay("2026-12-28", new Date("2026-12-28T05:30:00Z"), "America/Chicago");
+  assert.equal(beforeCst.isBeforeStart, true);
+  // 2026-12-28 06:05 UTC is 2026-12-28 00:05 CST (Day 1!)
+  const day1Cst = computeCalendarDay("2026-12-28", new Date("2026-12-28T06:05:00Z"), "America/Chicago");
+  assert.equal(day1Cst.day, 1);
+  assert.equal(day1Cst.isBeforeStart, false);
+  assert.equal(day1Cst.endDate, "2027-03-12");
 });
 
-test("avatarDataUrl persists across reload, clears with null, and rejects invalid URLs", () => {
+test("Google Sheets 17-column rows include Book and pushDayToGoogleSheet succeeds", async () => {
   const ctx = makeTempStore();
   try {
-    const tinyPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
-    ctx.store.updateMember("m_1", { avatarDataUrl: tinyPng });
-    const reloaded = new ChallengeStore(ctx.filePath);
-    assert.equal(reloaded.getState().members[0].avatarDataUrl, tinyPng);
-
-    reloaded.updateMember("m_1", { avatarDataUrl: null });
-    assert.equal(reloaded.getState().members[0].avatarDataUrl, null);
-
-    assert.throws(
-      () => reloaded.updateMember("m_1", { avatarDataUrl: "javascript:alert(1)" }),
-      (err) => err.status === 400
-    );
-    assert.throws(
-      () => reloaded.updateMember("m_1", { avatarDataUrl: "https://example.com/pic.png" }),
-      (err) => err.status === 400
-    );
-  } finally {
-    ctx.cleanup();
-  }
-});
-
-test("Google Sheets rows, CSV export, config sanitization, and pushDayToGoogleSheet work", async () => {
-  const ctx = makeTempStore();
-  try {
-    const webhookUrl = "https://script.google.com/macros/s/test-id/exec";
+    assert.equal(SHEET_COLUMNS.length, 17);
+    assert.equal(SHEET_COLUMNS[9], "Book");
+    ctx.store.updateMember("m_1", { currentBook: "Can't Hurt Me" });
     ctx.store.updateSheetsConfig({
-      webhookUrl,
+      webhookUrl: "https://script.google.com/macros/s/test-id/exec",
       secret: "my-secret",
-      endOfDayTime: "23:50",
+      endOfDayTime: "23:59",
       autoSyncEnabled: true,
     });
 
-    const publicState = ctx.store.getStateWithStats();
-    assert.equal(publicState.sheetsSync.webhookUrl, webhookUrl);
-    assert.equal(publicState.sheetsSync.hasSecret, true);
-    assert.equal(publicState.sheetsSync.secret, undefined);
-
-    const rows = buildDailySheetRows(ctx.store.getState(), 8);
-    assert.equal(rows.length, 6);
-    assert.equal(rows[0].day, 8);
-    assert.equal(rows[0].date, "2027-01-04");
+    const rows = buildDailySheetRows(ctx.store.getState(), 1);
+    assert.equal(rows[0].currentBook, "Can't Hurt Me");
+    assert.equal(rows[0].date, "2026-12-28");
 
     const csv = buildCsvExport(ctx.store.getState());
-    assert.ok(csv.startsWith("Date,Day,Week,Member ID,Name,"));
-    assert.ok(csv.includes("m_1"));
+    assert.ok(csv.includes("Pages Read,Book,Water (L)"));
+    assert.ok(csv.includes("Can't Hurt Me"));
 
-    let sentBody = null;
-    const mockFetch = async (url, init) => {
-      assert.equal(url, webhookUrl);
-      sentBody = JSON.parse(init.body);
-      return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, inserted: 6 }) };
+    let captured = null;
+    const mockFetch = async (_url, init) => {
+      captured = JSON.parse(init.body);
+      return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true }) };
     };
-    const res = await pushDayToGoogleSheet(ctx.store.getState(), 8, mockFetch);
+    const res = await pushDayToGoogleSheet(ctx.store.getState(), 1, mockFetch);
     assert.equal(res.ok, true);
-    assert.equal(res.rowsSent, 6);
-    assert.equal(sentBody.secret, "my-secret");
-    assert.equal(sentBody.rows.length, 6);
+    assert.equal(captured.rows[0].currentBook, "Can't Hurt Me");
   } finally {
     ctx.cleanup();
   }

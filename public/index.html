@@ -21,6 +21,35 @@
       <div class="orb orb-3"></div>
     </div>
 
+    <!-- One-time Crew Passcode Gate -->
+    <div class="passcode-gate hidden" id="passcodeGate" role="dialog" aria-modal="true" aria-labelledby="passcodeTitle">
+      <div class="passcode-card glass-card" id="passcodeCard">
+        <div class="passcode-mark" aria-hidden="true">
+          <img src="/icon.svg" alt="" width="56" height="56" />
+        </div>
+        <h1 class="passcode-title" id="passcodeTitle">75 Soft</h1>
+        <p class="passcode-sub">Enter the 4-digit crew passcode once to unlock this device.</p>
+
+        <div class="pin-wrap">
+          <input
+            type="password"
+            id="passcodeInput"
+            class="pin-input tabular"
+            inputmode="numeric"
+            pattern="[0-9]*"
+            maxlength="4"
+            autocomplete="one-time-code"
+            placeholder="••••"
+            aria-label="4-digit passcode"
+          />
+        </div>
+
+        <p class="passcode-error hidden" id="passcodeError" role="alert">Incorrect passcode</p>
+
+        <button type="button" class="primary-btn is-full" id="passcodeSubmitBtn">Unlock</button>
+      </div>
+    </div>
+
     <div class="app-shell">
       <header class="top-bar">
         <button type="button" class="identity-pill glass-control" id="identityBtn" aria-label="Switch or rename your profile">

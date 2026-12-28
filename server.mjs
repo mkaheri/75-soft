@@ -2,8 +2,36 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ChallengeStore, computeCalendarDay } from "./lib/store.mjs";
+import {
+  ChallengeStore,
+  DEFAULT_PASSCODE,
+  DEFAULT_TIME_ZONE,
+  computeCalendarDay,
+  getDatePartsInTimeZone,
+  makeAuthToken,
+  isValidAuthToken,
+  verifyPasscode,
+} from "./lib/store.mjs";
 import { buildCsvExport, pushDayToGoogleSheet } from "./lib/sheets.mjs";
+
+const AUTH_COOKIE = "75soft_pass";
+
+function parseCookies(header) {
+  const out = {};
+  for (const part of String(header || "").split(";")) {
+    const idx = part.indexOf("=");
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) out[key] = decodeURIComponent(val);
+  }
+  return out;
+}
+
+function isRequestAuthenticated(req) {
+  const cookies = parseCookies(req.headers.cookie);
+  return isValidAuthToken(cookies[AUTH_COOKIE], DEFAULT_PASSCODE);
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -105,6 +133,48 @@ const server = http.createServer(async (req, res) => {
     if (pathname === "/healthz" && method === "GET") {
       sendJson(res, 200, { ok: true });
       return;
+    }
+
+    if (pathname === "/api/auth/status" && method === "GET") {
+      sendJson(res, 200, {
+        required: Boolean(DEFAULT_PASSCODE),
+        authenticated: !DEFAULT_PASSCODE || isRequestAuthenticated(req),
+      });
+      return;
+    }
+
+    if (pathname === "/api/auth/verify" && method === "POST") {
+      const body = await readJsonBody(req);
+      if (!verifyPasscode(body?.passcode, DEFAULT_PASSCODE)) {
+        sendJson(res, 401, { ok: false, error: "Incorrect passcode" });
+        return;
+      }
+      const token = makeAuthToken(DEFAULT_PASSCODE);
+      const secureFlag = process.env.K_SERVICE || process.env.NODE_ENV === "production" ? "; Secure" : "";
+      const payload = JSON.stringify({ ok: true });
+      res.writeHead(200, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Set-Cookie": `${AUTH_COOKIE}=${encodeURIComponent(token)}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${secureFlag}`,
+        "Content-Length": Buffer.byteLength(payload),
+      });
+      res.end(payload);
+      return;
+    }
+
+    if (pathname.startsWith("/api/") && DEFAULT_PASSCODE && !isRequestAuthenticated(req)) {
+      // Allow automated Cloud Scheduler calls to POST /api/sheets/sync if they pass the matching secret header
+      const configuredSecret = String(store.getState().sheetsSync?.secret || "");
+      const headerSecret = String(req.headers["x-sync-secret"] || "");
+      const isAuthorizedSync =
+        pathname === "/api/sheets/sync" &&
+        method === "POST" &&
+        configuredSecret &&
+        headerSecret === configuredSecret;
+      if (!isAuthorizedSync) {
+        sendJson(res, 401, { error: "Passcode required" });
+        return;
+      }
     }
 
     if (pathname === "/api/state" && method === "GET") {
@@ -218,9 +288,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === "/api/reset" && method === "POST") {
-      const body = await readJsonBody(req);
-      const mode = body?.mode === "demo" ? "demo" : "fresh";
-      sendJson(res, 200, store.reset(mode));
+      sendJson(res, 200, store.reset());
       return;
     }
 
@@ -259,22 +327,23 @@ server.listen(PORT, HOST, () => {
   console.log(`Memory store: ${DATA_FILE}`);
 });
 
-// Lightweight end-of-day scheduler for persistent Node deployments.
-// (On serverless Cloud Run, call POST /api/sheets/sync via Cloud Scheduler.)
+// Lightweight end-of-day scheduler aligned to challenge.timeZone (default America/Chicago, 23:59 CST).
+// (On serverless Cloud Run, call POST /api/sheets/sync via Cloud Scheduler with x-sync-secret.)
 let eodRunning = false;
 setInterval(async () => {
   if (eodRunning) return;
   const state = store.getState();
   const cfg = state.sheetsSync;
   if (!cfg?.autoSyncEnabled || !cfg?.webhookUrl) return;
-  const cal = computeCalendarDay(state.challenge.startDate);
+  const tz = state.challenge.timeZone || DEFAULT_TIME_ZONE;
+  const nowParts = getDatePartsInTimeZone(new Date(), tz);
+  const cal = computeCalendarDay(state.challenge.startDate, new Date(), tz);
   if (cal.isBeforeStart || cal.isAfterEnd) return;
   if (cfg.lastSyncedDay === cal.day && cfg.lastSyncStatus === "ok") return;
 
-  const now = new Date();
-  const [targetH, targetM] = String(cfg.endOfDayTime || "23:55").split(":").map(Number);
-  const nowMinutes = now.getHours() * 60 + now.getMinutes();
-  const targetMinutes = (targetH || 23) * 60 + (targetM || 55);
+  const [targetH, targetM] = String(cfg.endOfDayTime || "23:59").split(":").map(Number);
+  const nowMinutes = nowParts.hour * 60 + nowParts.minute;
+  const targetMinutes = (Number.isFinite(targetH) ? targetH : 23) * 60 + (Number.isFinite(targetM) ? targetM : 59);
   if (nowMinutes < targetMinutes) return;
 
   eodRunning = true;

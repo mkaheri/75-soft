@@ -2049,6 +2049,310 @@ html[data-theme="dark"] .ios-seg button.is-active {
   gap: var(--s-2);
 }
 
+/* ============================================================
+   One-Time Passcode Gate
+   ============================================================ */
+
+.passcode-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--s-5);
+  background: var(--bg-grad);
+}
+
+.passcode-card {
+  width: min(100%, 340px);
+  padding: var(--s-6) var(--s-5);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--s-3);
+}
+
+.passcode-card.is-shake {
+  animation: gateShake 360ms ease;
+}
+
+@keyframes gateShake {
+  0%, 100% { transform: translateX(0); }
+  22% { transform: translateX(-8px); }
+  45% { transform: translateX(8px); }
+  68% { transform: translateX(-5px); }
+  85% { transform: translateX(5px); }
+}
+
+.passcode-mark img {
+  border-radius: 16px;
+  display: block;
+  box-shadow: 0 10px 24px -10px rgba(15, 23, 42, 0.25);
+}
+
+.passcode-title {
+  margin: 4px 0 0;
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.passcode-sub {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--ink-2);
+  line-height: 1.4;
+}
+
+.pin-wrap {
+  width: 100%;
+  margin: 6px 0 2px;
+}
+
+.pin-input {
+  width: 100%;
+  height: 56px;
+  border-radius: var(--r-sub);
+  border: 1.5px solid var(--border-hairline);
+  background: var(--glass-bg-strong);
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.42em;
+  text-align: center;
+  text-indent: 0.42em;
+  color: var(--ink-1);
+  outline: none;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.pin-input:focus {
+  border-color: var(--accent-azure);
+  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.16);
+}
+
+.passcode-error {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent-coral);
+}
+
+/* ============================================================
+   Interactive Liquid Glass Sliders (Reading & Water)
+   ============================================================ */
+
+.slider-wrap {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  width: 100%;
+}
+
+.glass-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 10px;
+  border-radius: var(--r-pill);
+  background: linear-gradient(
+    90deg,
+    var(--tile-accent) 0%,
+    var(--tile-accent) var(--pct, 0%),
+    var(--glass-bg-sub) var(--pct, 0%),
+    var(--glass-bg-sub) 100%
+  );
+  border: 1px solid var(--border-hairline);
+  outline: none;
+  cursor: pointer;
+  margin: 0;
+}
+
+.glass-slider:disabled {
+  cursor: default;
+}
+
+.glass-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 1.5px solid color-mix(in srgb, var(--tile-accent) 55%, rgba(15, 23, 42, 0.15));
+  box-shadow: 0 3px 10px -2px rgba(15, 23, 42, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition: transform 140ms var(--ease-spring);
+}
+
+.glass-slider:active:not(:disabled)::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+
+.glass-slider::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 1.5px solid color-mix(in srgb, var(--tile-accent) 55%, rgba(15, 23, 42, 0.15));
+  box-shadow: 0 3px 10px -2px rgba(15, 23, 42, 0.25);
+}
+
+/* Inline Currently Reading Book Row */
+.book-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 0 var(--s-3);
+  height: 38px;
+  border-radius: var(--r-control);
+  background: var(--glass-bg-sub);
+  border: 1px solid var(--border-hairline);
+}
+
+.book-row-label {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.book-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-1);
+  outline: none;
+}
+
+.book-input::placeholder {
+  color: var(--ink-3);
+}
+
+.crew-book-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--accent-amber-ink);
+  padding: 6px 10px;
+  border-radius: var(--r-control);
+  background: rgba(255, 149, 0, 0.10);
+  border: 1px solid rgba(255, 149, 0, 0.22);
+}
+
+/* ============================================================
+   Overall Progress Bar + Compact 4-Stat Strip (75 Days)
+   ============================================================ */
+
+.overall-card {
+  padding: var(--pad-compact) var(--pad-card);
+  margin-bottom: var(--gap-stack);
+}
+
+.overall-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-2);
+  margin-bottom: var(--s-2);
+}
+
+.overall-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.overall-pct {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent-azure);
+}
+
+.overall-track {
+  position: relative;
+  height: 10px;
+  width: 100%;
+  border-radius: var(--r-pill);
+  background: var(--glass-bg-sub);
+  border: 1px solid var(--border-hairline);
+  overflow: hidden;
+}
+
+.overall-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent-azure) 0%, #22c79d 60%, var(--accent-emerald) 100%);
+  transition: width 420ms var(--ease-spring);
+}
+
+.overall-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--border-glass);
+  pointer-events: none;
+}
+
+.overall-foot {
+  margin-top: 6px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+.stat-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-bottom: var(--gap-stack);
+  padding: 10px 4px;
+}
+
+.stat-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 2px 4px;
+  border-right: 1px solid var(--border-hairline);
+}
+
+.stat-cell:last-child {
+  border-right: 0;
+}
+
+.stat-cell-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.stat-cell-val {
+  margin-top: 2px;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+
+.stat-cell-val span {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .view,
   .sheet-panel,
