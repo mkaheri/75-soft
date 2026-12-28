@@ -15,12 +15,6 @@
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <div class="ambient-bg" aria-hidden="true">
-      <div class="orb orb-1"></div>
-      <div class="orb orb-2"></div>
-      <div class="orb orb-3"></div>
-    </div>
-
     <!-- One-time Crew Passcode Gate -->
     <div class="passcode-gate hidden" id="passcodeGate" role="dialog" aria-modal="true" aria-labelledby="passcodeTitle">
       <div class="passcode-card glass-card" id="passcodeCard">
@@ -28,7 +22,7 @@
           <img src="/icon-192.png" alt="75 Soft app icon" width="72" height="72" />
         </div>
         <h1 class="passcode-title" id="passcodeTitle">75 Soft</h1>
-        <p class="passcode-sub">Enter the 4-digit crew passcode once to unlock this device.</p>
+        <p class="passcode-sub">Enter crew passcode</p>
 
         <div class="pin-wrap">
           <input
@@ -76,7 +70,32 @@
       </header>
 
       <main class="main-content" id="mainContent">
-        <section class="view is-active" id="view-today" aria-label="Today's check-in"></section>
+        <section class="view is-active" id="view-today" aria-label="Today's check-in">
+          <div class="skeleton-hero glass-card" aria-hidden="true">
+            <div class="skel-line skel-sm"></div>
+            <div class="skel-line skel-lg"></div>
+            <div class="skel-line skel-md"></div>
+          </div>
+          <div class="skeleton-strip" aria-hidden="true">
+            <div class="skel-dot"></div>
+            <div class="skel-dot"></div>
+            <div class="skel-dot"></div>
+            <div class="skel-dot"></div>
+            <div class="skel-dot"></div>
+            <div class="skel-dot"></div>
+          </div>
+          <div class="skeleton-card glass-card" aria-hidden="true">
+            <div class="skel-line skel-md"></div>
+            <div class="skel-line skel-sm"></div>
+          </div>
+          <div class="skeleton-card glass-card" aria-hidden="true">
+            <div class="skel-line skel-md"></div>
+          </div>
+          <div class="skeleton-card glass-card" aria-hidden="true">
+            <div class="skel-line skel-md"></div>
+            <div class="skel-line skel-bar"></div>
+          </div>
+        </section>
         <section class="view" id="view-calendar" aria-label="75-day memory grid"></section>
         <section class="view" id="view-crew" aria-label="Crew accountability"></section>
       </main>
@@ -88,7 +107,7 @@
     <!-- Always-present iOS 26 Floating Liquid Glass Tab Bar -->
     <nav class="tab-bar glass-pill" aria-label="Primary navigation">
       <div class="tab-thumb" id="tabThumb" aria-hidden="true"></div>
-      <button type="button" class="tab-btn is-active" data-view="today">
+      <button type="button" class="tab-btn is-active" data-view="today" aria-current="page">
         <svg class="icon-20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.85" />
           <path d="M8.4 12.3l2.4 2.4 4.8-5.1" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" />

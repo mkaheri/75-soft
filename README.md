@@ -22,7 +22,7 @@ Each participant tracks **5 daily habits** across 75 days:
 - **First-Go Onboarding & Photos** — claim a profile or add yourself, upload a profile photo (auto-compressed & cropped), pick a ring color, add your current book, and rename inline
 - **Customizable Schedule & Timezone** — defaults to **Dec 28, 2026 → Mar 12, 2027** in **Central Time (`America/Chicago`)**, configurable in Settings with live 75-day preview and calendar auto-sync
 - **Google Sheets Sync** — connects to a Google Sheet via `google-sheets/apps-script.gs` for automatic end-of-day syncing at **11:59 PM CST**, manual sync, or 17-column CSV export
-- **Installable Phone App (PWA)** — includes `manifest.webmanifest`, `icon.svg`, and a service worker (`sw.js`) so friends can add it directly to their iOS or Android Home Screen
+- **Installable Phone App (PWA)** — includes `manifest.webmanifest`, PNG icons (`apple-touch-icon.png`, `icon-192.png`, `icon-512.png`), and a service worker (`sw.js`) so friends can add it directly to their iOS or Android Home Screen
 - **Backups & Reset** — export/import JSON or CSV backups, or reset all entries back to clean Day 1 while keeping your crew names and photos
 
 ## Design & Product Assumptions

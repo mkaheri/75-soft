@@ -57,19 +57,16 @@ function formatTime12h(hhmm) {
 // Standardized 24x24 viewBox, uniform 1.85px rounded stroke optics
 const ICONS = {
   check: `<svg class="icon-20" viewBox="0 0 24 24" fill="none"><path d="M5 12.6l4.6 4.6L19 7.8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-  flame: `<svg class="icon-16" viewBox="0 0 24 24" fill="none"><path d="M12.4 2.8c.4 3.4-1.6 5.2-2.7 6.8-.9 1.3-1.4 2.7-1.4 4.1 0 3.2 2.4 5.8 5.2 5.8 3.2 0 5.5-2.6 5.5-6.1 0-3.3-1.9-5.9-3.6-7.6.1 1.6-.6 2.8-1.5 3.4.2-2.4-.5-4.7-1.5-6.4z" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round"/></svg>`,
   dumbbell: `<svg class="icon-22" viewBox="0 0 24 24" fill="none"><path d="M6.5 8.8v6.4M17.5 8.8v6.4M3.5 10.6v2.8M20.5 10.6v2.8M6.5 12h11" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"/></svg>`,
   noAlcohol: `<svg class="icon-22" viewBox="0 0 24 24" fill="none"><path d="M7.5 4h9l-.8 5.2a3.7 3.7 0 01-3.7 3.2 3.7 3.7 0 01-3.7-3.2L7.5 4zM12 12.4V20M8.5 20h7" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.5 4.5l15 15" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"/></svg>`,
   book: `<svg class="icon-22" viewBox="0 0 24 24" fill="none"><path d="M4.5 5.5A2.5 2.5 0 017 3h5v17H7a2.5 2.5 0 00-2.5 2.5V5.5zM19.5 5.5A2.5 2.5 0 0017 3h-5v17h5a2.5 2.5 0 012.5 2.5V5.5z" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round"/></svg>`,
   droplet: `<svg class="icon-22" viewBox="0 0 24 24" fill="none"><path d="M12 3.2s6.5 6.8 6.5 11.4a6.5 6.5 0 11-13 0C5.5 10 12 3.2 12 3.2z" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round"/></svg>`,
   leaf: `<svg class="icon-22" viewBox="0 0 24 24" fill="none"><path d="M19.5 4.5C12 4.5 5.5 8.5 5.5 16c0 1.4.3 2.5.8 3.5C14 19.5 19.5 14 19.5 4.5z" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round"/><path d="M6.2 18.8L13.5 11.5" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"/></svg>`,
-  cheat: `<svg class="icon-16" viewBox="0 0 24 24" fill="none"><path d="M4 13a8 8 0 0116 0H4zM3.5 16.5h17M6 19.5h12" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   lock: `<svg class="icon-16" viewBox="0 0 24 24" fill="none"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5" stroke="currentColor" stroke-width="1.85"/><path d="M8 10.5V8a4 4 0 018 0v2.5" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"/></svg>`,
   note: `<svg class="icon-20" viewBox="0 0 24 24" fill="none"><path d="M4.5 19.5l3.6-.8L18.7 8.1a2 2 0 000-2.8l-.2-.2a2 2 0 00-2.8 0L5.1 15.7l-.6 3.8z" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round"/></svg>`,
   chevronLeft: `<svg class="icon-16" viewBox="0 0 24 24" fill="none"><path d="M14.5 6.5L9 12l5.5 5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   chevronRight: `<svg class="icon-16" viewBox="0 0 24 24" fill="none"><path d="M9.5 6.5L15 12l-5.5 5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   plus: `<svg class="icon-16" viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
-  spark: `<svg class="icon-16" viewBox="0 0 24 24" fill="none"><path d="M12 3.5l2.2 5.3L19.5 11l-5.3 2.2L12 18.5l-2.2-5.3L4.5 11l5.3-2.2L12 3.5z" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round"/></svg>`,
   eye: `<svg class="icon-16" viewBox="0 0 24 24" fill="none"><path d="M2.8 12S6.5 6 12 6s9.2 6 9.2 6-3.7 6-9.2 6-9.2-6-9.2-6z" stroke="currentColor" stroke-width="1.85"/><circle cx="12" cy="12" r="2.6" stroke="currentColor" stroke-width="1.85"/></svg>`,
 };
 
@@ -81,9 +78,46 @@ const appState = {
   calendarMemberId: null,
   selectedDay: null,
   allowEditOther: false,
+  confirmClearDay: false,
+  confirmClearTimer: null,
+  lastSheetTrigger: null,
   saveTimer: null,
   toastTimer: null,
 };
+
+function syncUrlState() {
+  const params = new URLSearchParams(window.location.search);
+  params.set("tab", appState.view);
+  if (appState.selectedDay) params.set("day", String(appState.selectedDay));
+  const next = `${window.location.pathname}?${params.toString()}`;
+  window.history.replaceState(null, "", next);
+}
+
+function readInitialUrlState() {
+  const params = new URLSearchParams(window.location.search);
+  const tab = params.get("tab");
+  if (tab === "today" || tab === "calendar" || tab === "crew") {
+    appState.view = tab;
+  }
+  const day = Number(params.get("day"));
+  if (Number.isFinite(day) && day >= 1 && day <= 75) {
+    appState.selectedDay = Math.trunc(day);
+  }
+}
+
+function isDayEmpty(entry) {
+  return !(
+    entry.workout ||
+    entry.noAlcohol ||
+    Number(entry.pagesRead) > 0 ||
+    entry.readDone ||
+    Number(entry.waterLiters) > 0 ||
+    entry.waterDone ||
+    entry.mindfulEating ||
+    entry.cheatMealUsed ||
+    String(entry.note || "").trim()
+  );
+}
 
 /* ============================================================
    Utilities
@@ -423,6 +457,16 @@ async function loadState() {
   if (!findMember(appState.calendarMemberId)) appState.calendarMemberId = fallbackId;
   if (!appState.selectedDay) appState.selectedDay = data.challenge.activeDay;
 
+  document.querySelectorAll(".view").forEach((el) => {
+    el.classList.toggle("is-active", el.id === `view-${appState.view}`);
+  });
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    const active = btn.dataset.view === appState.view;
+    btn.classList.toggle("is-active", active);
+    if (active) btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute("aria-current");
+  });
+
   renderAll();
 
   if (!appState.meId) {
@@ -492,13 +536,19 @@ function positionTabThumb() {
 
 function setView(nextView) {
   appState.view = nextView;
+  appState.confirmClearDay = false;
+  clearTimeout(appState.confirmClearTimer);
   document.querySelectorAll(".view").forEach((el) => {
     el.classList.toggle("is-active", el.id === `view-${nextView}`);
   });
   document.querySelectorAll(".tab-btn").forEach((btn) => {
-    btn.classList.toggle("is-active", btn.dataset.view === nextView);
+    const active = btn.dataset.view === nextView;
+    btn.classList.toggle("is-active", active);
+    if (active) btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute("aria-current");
   });
   positionTabThumb();
+  syncUrlState();
   renderAll();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -635,41 +685,47 @@ function renderTodayView() {
     }
 
     <div class="hero-card glass-card ${stats.isComplete ? "is-complete" : ""}">
-      <div class="hero-left">
-        <div class="hero-top-row">
-          <button type="button" class="step-circle" id="prevDayBtn" aria-label="Previous day" ${day <= 1 ? "disabled" : ""}>
-            ${ICONS.chevronLeft}
-          </button>
-          <button type="button" class="step-circle" id="nextDayBtn" aria-label="Next day" ${day >= ch.totalDays ? "disabled" : ""}>
-            ${ICONS.chevronRight}
-          </button>
-          ${
-            day !== ch.activeDay
-              ? `<button type="button" class="soft-btn" id="jumpTodayBtn" style="height:30px;font-size:12px;">Today</button>`
-              : `<span class="week-kicker tabular">Week ${stats.week} · of ${ch.totalDays}</span>`
-          }
-        </div>
-        <h1 class="hero-day tabular">Day ${day}</h1>
-        <div class="hero-date">${escapeHtml(formatDayDate(ch.startDate, day))}</div>
-        <div class="hero-pills">
-          <span class="metric-pill tabular ${stats.currentStreak > 0 ? "is-emerald" : ""}">
-            ${ICONS.flame}
-            <span>${stats.currentStreak}d streak</span>
-          </span>
-          <span class="metric-pill tabular ${
-            stats.cheatExceeded ? "is-danger" : stats.weekCheatsLeft === 0 ? "is-amber" : ""
-          }">
-            ${ICONS.cheat}
-            <span>${stats.weekCheats}/${limit} cheats</span>
-          </span>
-        </div>
+      <div class="hero-top-row">
+        <button type="button" class="step-circle" id="prevDayBtn" aria-label="Previous day" ${day <= 1 ? "disabled" : ""}>
+          ${ICONS.chevronLeft}
+        </button>
+        <button type="button" class="step-circle" id="nextDayBtn" aria-label="Next day" ${day >= ch.totalDays ? "disabled" : ""}>
+          ${ICONS.chevronRight}
+        </button>
+        ${
+          day !== ch.activeDay
+            ? `<button type="button" class="soft-btn" id="jumpTodayBtn" style="height:30px;font-size:12px;">Today</button>`
+            : `<span class="week-kicker tabular">Week ${stats.week}</span>`
+        }
+        ${
+          !isReadOnly
+            ? `<button
+                type="button"
+                class="clear-day-btn ${appState.confirmClearDay ? "is-confirm" : ""}"
+                id="clearDayBtn"
+                ${isDayEmpty(entry) ? "disabled" : ""}
+              >${appState.confirmClearDay ? "Confirm clear?" : "Clear day"}</button>`
+            : ""
+        }
       </div>
 
-      <div class="hero-ring">
-        ${buildRingSvg(stats.completedCount, 5, 39, 96, 9.5)}
-        <div class="ring-center">
-          <span class="ring-score tabular">${stats.completedCount}<span class="ring-denom">/5</span></span>
-          <span class="ring-label">${stats.isComplete ? "Done" : "Today"}</span>
+      <div class="hero-body">
+        <div class="hero-left">
+          <h1 class="hero-day tabular">Day ${day}</h1>
+          <div class="hero-date">${escapeHtml(formatDayDate(ch.startDate, day))}</div>
+          <div class="hero-meta-line tabular">
+            <span class="${stats.currentStreak > 0 ? "is-streak" : ""}">${stats.currentStreak}d streak</span>
+            <span>·</span>
+            <span class="${stats.cheatExceeded ? "is-warn" : ""}">${stats.weekCheats}/${limit} cheats${stats.cheatExceeded ? " (over)" : ""}</span>
+          </div>
+        </div>
+
+        <div class="hero-ring">
+          ${buildRingSvg(stats.completedCount, 5, 39, 96, 9.5)}
+          <div class="ring-center">
+            <span class="ring-score tabular">${stats.completedCount}<span class="ring-denom">/5</span></span>
+            <span class="ring-label">${stats.isComplete ? "Done" : "Today"}</span>
+          </div>
         </div>
       </div>
     </div>
@@ -680,13 +736,13 @@ function renderTodayView() {
 
     <div class="ticker-stack">
       <!-- 1. 45-Min Exercise -->
-      <article class="ticker-card glass-card ${entry.workout ? "is-done" : ""} ${roClass}" style="--tile-accent: var(--accent-coral);">
+      <article class="ticker-card glass-card ${roClass}" style="--tile-accent: var(--accent-coral);">
         <div class="ticker-top">
           <div class="ticker-heading">
             <div class="ticker-icon">${ICONS.dumbbell}</div>
             <div>
               <h2 class="ticker-title">45-Min Exercise</h2>
-              <p class="ticker-desc">${entry.workout ? (entry.workoutNote ? `${escapeHtml(entry.workoutNote)} logged` : "Done today") : "Move for 45 minutes"}</p>
+              ${entry.workout ? `<p class="ticker-desc">${entry.workoutNote ? escapeHtml(entry.workoutNote) : "Done"}</p>` : ""}
             </div>
           </div>
           <button
@@ -706,13 +762,12 @@ function renderTodayView() {
       </article>
 
       <!-- 2. No Alcohol -->
-      <article class="ticker-card glass-card ${entry.noAlcohol ? "is-done" : ""} ${roClass}" style="--tile-accent: var(--accent-emerald);">
+      <article class="ticker-card glass-card ${roClass}" style="--tile-accent: var(--accent-emerald);">
         <div class="ticker-top">
           <div class="ticker-heading">
             <div class="ticker-icon">${ICONS.noAlcohol}</div>
             <div>
               <h2 class="ticker-title">No Alcohol</h2>
-              <p class="ticker-desc">${entry.noAlcohol ? "Alcohol-free today" : "Stay zero alcohol all day"}</p>
             </div>
           </div>
           <button
@@ -727,13 +782,12 @@ function renderTodayView() {
       </article>
 
       <!-- 3. Read 10 Pages -->
-      <article class="ticker-card glass-card ${readDone ? "is-done" : ""} ${roClass}" style="--tile-accent: var(--accent-amber);">
+      <article class="ticker-card glass-card ${roClass}" style="--tile-accent: var(--accent-amber);">
         <div class="ticker-top">
           <div class="ticker-heading">
             <div class="ticker-icon">${ICONS.book}</div>
             <div>
               <h2 class="ticker-title">Read 10 Pages</h2>
-              <p class="ticker-desc">Any book counts</p>
             </div>
           </div>
           <button
@@ -774,22 +828,22 @@ function renderTodayView() {
             class="book-input"
             id="currentBookInput"
             maxlength="80"
-            placeholder="${isReadOnly ? (member.currentBook ? "" : "No book added yet") : "What book are you reading?"}"
+            placeholder="${isReadOnly ? (member.currentBook ? "" : "None") : "Book title"}"
             value="${escapeHtml(member.currentBook || "")}"
+            aria-label="Currently reading book"
             ${isReadOnly ? "readonly" : ""}
           />
         </div>
       </article>
 
       <!-- 4. Drink 3 L Water -->
-      <article class="ticker-card glass-card ${waterDone ? "is-done" : ""} ${roClass}" style="--tile-accent: var(--accent-azure);">
+      <article class="ticker-card glass-card ${roClass}" style="--tile-accent: var(--accent-azure);">
         <div class="water-liquid" id="waterLiquid" style="height:${waterPct}%;" aria-hidden="true"></div>
         <div class="ticker-top">
           <div class="ticker-heading">
             <div class="ticker-icon">${ICONS.droplet}</div>
             <div>
               <h2 class="ticker-title">Drink 3 L Water</h2>
-              <p class="ticker-desc">Hydrate across the day</p>
             </div>
           </div>
           <button
@@ -825,22 +879,13 @@ function renderTodayView() {
         </div>
       </article>
 
-      <!-- 5. Mindful Eating (Single Clear Cheat-Meal Mental Model) -->
-      <article class="ticker-card glass-card ${mindfulDone ? "is-done" : ""} ${roClass}" style="--tile-accent: var(--accent-indigo);">
+      <!-- 5. Mindful Eating -->
+      <article class="ticker-card glass-card ${roClass}" style="--tile-accent: var(--accent-indigo);">
         <div class="ticker-top">
           <div class="ticker-heading">
             <div class="ticker-icon">${ICONS.leaf}</div>
             <div>
               <h2 class="ticker-title">Mindful Eating</h2>
-              <p class="ticker-desc">${
-                entry.cheatMealUsed
-                  ? stats.cheatExceeded
-                    ? `Over Week ${stats.week} limit (${stats.weekCheats}/${limit})`
-                    : `Cheat meal within allowance (${stats.weekCheats}/${limit})`
-                  : mindfulDone
-                  ? "Ate mindfully today"
-                  : `Up to ${limit} cheat meals per week`
-              }</p>
             </div>
           </div>
           <button
@@ -855,11 +900,9 @@ function renderTodayView() {
 
         <div class="cheat-box">
           <div class="cheat-info">
-            <div class="cheat-title-line tabular">
-              <span>Used a cheat meal today?</span>
-            </div>
+            <div class="cheat-title-line tabular">Cheat meal</div>
             <span class="cheat-sub tabular">
-              Week ${stats.week} · <span class="cheat-pips">${cheatPipsHtml}</span> ${stats.weekCheats}/${limit} used
+              <span class="cheat-pips">${cheatPipsHtml}</span> ${stats.weekCheats}/${limit} this week
             </span>
           </div>
           <button
@@ -877,7 +920,7 @@ function renderTodayView() {
 
         ${
           stats.cheatExceeded && entry.cheatMealUsed
-            ? `<div class="cheat-warning">${stats.weekCheats}/${limit} cheat meals used in Week ${stats.week} — this pauses today's Mindful Eating check.</div>`
+            ? `<div class="cheat-warning">${stats.weekCheats}/${limit} cheat meals in Week ${stats.week} — pauses today's mindful check.</div>`
             : ""
         }
       </article>
@@ -913,6 +956,9 @@ function renderTodayView() {
   container.querySelector("#prevDayBtn")?.addEventListener("click", () => {
     if (appState.selectedDay > 1) {
       appState.selectedDay -= 1;
+      appState.confirmClearDay = false;
+      clearTimeout(appState.confirmClearTimer);
+      syncUrlState();
       renderAll();
     }
   });
@@ -920,13 +966,48 @@ function renderTodayView() {
   container.querySelector("#nextDayBtn")?.addEventListener("click", () => {
     if (appState.selectedDay < ch.totalDays) {
       appState.selectedDay += 1;
+      appState.confirmClearDay = false;
+      clearTimeout(appState.confirmClearTimer);
+      syncUrlState();
       renderAll();
     }
   });
 
   container.querySelector("#jumpTodayBtn")?.addEventListener("click", () => {
     appState.selectedDay = ch.activeDay;
+    appState.confirmClearDay = false;
+    clearTimeout(appState.confirmClearTimer);
+    syncUrlState();
     renderAll();
+  });
+
+  container.querySelector("#clearDayBtn")?.addEventListener("click", async () => {
+    if (isDayEmpty(entry)) return;
+    if (!appState.confirmClearDay) {
+      appState.confirmClearDay = true;
+      renderTodayView();
+      clearTimeout(appState.confirmClearTimer);
+      appState.confirmClearTimer = setTimeout(() => {
+        appState.confirmClearDay = false;
+        if (appState.view === "today") renderTodayView();
+      }, 4000);
+      return;
+    }
+    appState.confirmClearDay = false;
+    clearTimeout(appState.confirmClearTimer);
+    await patchEntry(member.id, day, {
+      workout: false,
+      workoutNote: "",
+      noAlcohol: false,
+      pagesRead: 0,
+      readDone: false,
+      waterLiters: 0,
+      waterDone: false,
+      mindfulEating: false,
+      cheatMealUsed: false,
+      note: "",
+    });
+    showToast(`Day ${day} cleared`);
   });
 
   container.querySelectorAll("[data-select-member]").forEach((btn) => {
@@ -963,12 +1044,6 @@ function renderTodayView() {
       const delta = Number(btn.dataset.pagesDelta);
       const nextPages = Math.max(0, Math.min(500, (Number(entry.pagesRead) || 0) + delta));
       patchEntry(member.id, day, { pagesRead: nextPages });
-    });
-  });
-
-  container.querySelectorAll("[data-pages-set]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      patchEntry(member.id, day, { pagesRead: Number(btn.dataset.pagesSet) });
     });
   });
 
@@ -1147,7 +1222,6 @@ function renderCalendarView() {
   container.innerHTML = `
     <div class="page-header">
       <h1 class="page-title">75 Days</h1>
-      <p class="page-sub">Tap any day to view or log ${escapeHtml(member.name)}'s progress</p>
     </div>
 
     <div class="member-scroller">${memberPills}</div>
@@ -1169,10 +1243,6 @@ function renderCalendarView() {
     </div>
 
     <div class="stat-strip glass-card">
-      <div class="stat-cell">
-        <span class="stat-cell-label">Perfect</span>
-        <span class="stat-cell-val tabular">${stats.perfectDays}<span>/75</span></span>
-      </div>
       <div class="stat-cell">
         <span class="stat-cell-label">Streak</span>
         <span class="stat-cell-val tabular">${stats.currentStreak}<span>d</span></span>
@@ -1284,7 +1354,6 @@ function renderCrewView() {
               <span>${isMe ? `Open Day ${day}` : `Peek Day ${day}`}</span>
             </button>
             <button type="button" class="crew-action-btn" data-cheer-member="${escapeHtml(m.id)}">
-              ${ICONS.spark}
               <span>Cheer</span>
             </button>
           </div>
@@ -1294,25 +1363,32 @@ function renderCrewView() {
     .join("");
 
   const cheers = (appState.data.cheers || []).slice(0, 8);
-  const activityHtml = cheers.length
-    ? cheers
-        .map((c) => {
-          const from = findMember(c.fromMemberId);
-          const to = findMember(c.toMemberId);
-          if (!from || !to) return "";
-          return `
-            <div class="activity-item">
-              <span class="avatar-xs" style="background:${escapeHtml(from.accent)};margin-top:2px;">${renderAvatarInner(from)}</span>
-              <div class="activity-body">
-                <strong>${escapeHtml(from.name)}</strong> cheered <strong>${escapeHtml(to.name)}</strong>
-                <div style="color:var(--ink-2);margin-top:2px;">${escapeHtml(c.message)}</div>
+  const activitySection = cheers.length
+    ? `
+    <div class="activity-card glass-card">
+      <h2 class="activity-title">Recent Cheers</h2>
+      <div class="activity-list">
+        ${cheers
+          .map((c) => {
+            const from = findMember(c.fromMemberId);
+            const to = findMember(c.toMemberId);
+            if (!from || !to) return "";
+            return `
+              <div class="activity-item">
+                <span class="avatar-xs" style="background:${escapeHtml(from.accent)};margin-top:2px;">${renderAvatarInner(from)}</span>
+                <div class="activity-body">
+                  <strong>${escapeHtml(from.name)}</strong> cheered <strong>${escapeHtml(to.name)}</strong>
+                  <div style="color:var(--ink-2);margin-top:2px;">${escapeHtml(c.message)}</div>
+                </div>
+                <span class="activity-time tabular">${escapeHtml(relativeTime(c.createdAt))}</span>
               </div>
-              <span class="activity-time tabular">${escapeHtml(relativeTime(c.createdAt))}</span>
-            </div>
-          `;
-        })
-        .join("")
-    : `<p class="page-sub">No cheers yet — send one to keep the momentum going.</p>`;
+            `;
+          })
+          .join("")}
+      </div>
+    </div>
+    `
+    : "";
 
   container.innerHTML = `
     <div class="page-header-row">
@@ -1320,18 +1396,14 @@ function renderCrewView() {
         <h1 class="page-title">Crew</h1>
         <p class="page-sub tabular">${appState.data.members.length} members · Day ${day}</p>
       </div>
-      <button type="button" class="soft-btn" id="addFriendBtn" style="height:40px;padding:0 14px;">
+      <button type="button" class="soft-btn" id="addFriendBtn" style="height:40px;padding:0 14px;" aria-label="Add crew member">
         ${ICONS.plus}
-        <span>Add</span>
+        <span>Add member</span>
       </button>
     </div>
 
     <div class="crew-list">${cards}</div>
-
-    <div class="activity-card glass-card">
-      <h2 class="activity-title">Recent Cheers</h2>
-      <div class="activity-list">${activityHtml}</div>
-    </div>
+    ${activitySection}
   `;
 
   container.querySelector("#addFriendBtn")?.addEventListener("click", () => {
@@ -1357,14 +1429,19 @@ function renderCrewView() {
    ============================================================ */
 
 function openSheet(title, subtitle, bodyHtml) {
+  appState.lastSheetTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   document.getElementById("sheetTitle").textContent = title;
-  document.getElementById("sheetSubtitle").textContent = subtitle || "";
+  const subEl = document.getElementById("sheetSubtitle");
+  subEl.textContent = subtitle || "";
+  subEl.classList.toggle("hidden", !subtitle);
   document.getElementById("sheetBody").innerHTML = bodyHtml;
   document.getElementById("sheetBackdrop").classList.remove("hidden");
 }
 
 function closeSheet() {
   document.getElementById("sheetBackdrop").classList.add("hidden");
+  appState.lastSheetTrigger?.focus?.();
+  appState.lastSheetTrigger = null;
 }
 
 function openIdentitySheet(isFirstRun = false) {
@@ -1408,8 +1485,8 @@ function openIdentitySheet(isFirstRun = false) {
       : escapeHtml(previewInitial);
 
     openSheet(
-      isFirstRun ? "Welcome to 75 Soft" : "Your profile",
-      isFirstRun ? "Claim your spot, add a photo, and type your name." : "Switch profiles or update your name, photo, and color.",
+      isFirstRun ? "Welcome to 75 Soft" : "Profile",
+      isFirstRun ? "Pick your name to start." : "",
       `
         <div class="identity-grid">${tiles}${addTile}</div>
 
@@ -1539,11 +1616,13 @@ function openIdentitySheet(isFirstRun = false) {
 
     cta?.addEventListener("click", async () => {
       const cleaned = draftName.trim();
+      cta.disabled = true;
       try {
         if (isNewMode) {
           if (!cleaned) {
             showToast("Enter your name first");
             input?.focus();
+            cta.disabled = false;
             return;
           }
           const res = await api("/api/members", {
@@ -1586,6 +1665,8 @@ function openIdentitySheet(isFirstRun = false) {
         showToast(`Signed in as ${finalName}`);
       } catch (err) {
         showToast(err.message);
+      } finally {
+        cta.disabled = false;
       }
     });
   };
@@ -1619,8 +1700,10 @@ function openCheerSheet(toMemberId) {
     });
   });
 
-  body.querySelector("#sendCheerBtn")?.addEventListener("click", async () => {
+  body.querySelector("#sendCheerBtn")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
     const message = body.querySelector("#cheerMsgInput").value.trim() || "Sending a boost!";
+    btn.disabled = true;
     try {
       const res = await api("/api/cheers", {
         method: "POST",
@@ -1637,6 +1720,8 @@ function openCheerSheet(toMemberId) {
       showToast(`Cheered ${toMember.name}`);
     } catch (err) {
       showToast(err.message);
+    } finally {
+      btn.disabled = false;
     }
   });
 }
@@ -1684,7 +1769,7 @@ function openSettingsSheet() {
 
   openSheet(
     "Settings",
-    "Schedule, Google Sheets sync, crew, and appearance.",
+    "",
     `
       <div class="settings-section">
         <h3>Appearance</h3>
@@ -1701,7 +1786,7 @@ function openSettingsSheet() {
           <input type="text" class="field-input" id="chTitleInput" value="${escapeHtml(ch.title)}" maxlength="48" />
         </div>
         <div class="field-group">
-          <label class="field-label" for="chStartInput">When does 75 Soft start?</label>
+          <label class="field-label" for="chStartInput">Start date</label>
           <input type="date" class="field-input tabular" id="chStartInput" value="${escapeHtml(ch.startDate)}" />
           <div class="chip-row" style="margin-top:2px;">
             <button type="button" class="chip-btn" data-start-preset="2026-12-28">Dec 28</button>
@@ -1722,7 +1807,7 @@ function openSettingsSheet() {
           </select>
         </div>
         <div class="toggle-line">
-          <span>Auto-sync day to calendar</span>
+          <span>Auto-advance day</span>
           <button
             type="button"
             class="ios-switch ${ch.autoSyncDay !== false ? "is-on" : ""}"
@@ -1733,7 +1818,7 @@ function openSettingsSheet() {
           ><span class="switch-track"></span></button>
         </div>
         <div class="field-group">
-          <label class="field-label" for="chActiveDayInput">Current active day (1–75)</label>
+          <label class="field-label" for="chActiveDayInput">Active day</label>
           <input type="number" class="field-input tabular" id="chActiveDayInput" min="1" max="75" value="${ch.activeDay}" />
         </div>
         <button type="button" class="primary-btn is-full" id="saveChallengeBtn">Save Schedule</button>
@@ -1747,7 +1832,7 @@ function openSettingsSheet() {
             : ""
         }
         <div class="field-group">
-          <label class="field-label" for="sheetsUrlInput">Apps Script Web App URL</label>
+          <label class="field-label" for="sheetsUrlInput">Google Sheet sync URL</label>
           <input
             type="url"
             class="field-input"
@@ -1784,17 +1869,17 @@ function openSettingsSheet() {
         </div>
         <div class="sync-status ${syncStatusClass}">${escapeHtml(syncStatusText)}</div>
         <div class="backup-grid">
-          <button type="button" class="crew-action-btn" id="saveSheetsBtn">Save Config</button>
+          <button type="button" class="crew-action-btn" id="saveSheetsBtn">Save sync</button>
           <button type="button" class="crew-action-btn is-primary" id="syncSheetsNowBtn">Sync Day ${appState.selectedDay}</button>
         </div>
         <a href="/api/export.csv" class="crew-action-btn" style="text-decoration:none;width:100%;">Download CSV</a>
 
         <details class="connect-details">
-          <summary>How to connect (2 min)</summary>
+          <summary>How to connect</summary>
           <ol>
-            <li>Create a new Google Sheet and open <strong>Extensions → Apps Script</strong>.</li>
+            <li>Open the Google Sheet → <strong>Extensions → Apps Script</strong>.</li>
             <li>Paste the script below and click <strong>Deploy → New deployment → Web app</strong> (Execute as <em>Me</em>, Access <em>Anyone</em>).</li>
-            <li>Copy the <code>/exec</code> URL, paste it above, save, and tap <strong>Sync Day</strong>.</li>
+            <li>Paste the <code>/exec</code> URL above, save, and tap <strong>Sync Day</strong>.</li>
           </ol>
           <button type="button" class="soft-btn" id="copyAppsScriptBtn">Copy Apps Script</button>
         </details>
@@ -1805,20 +1890,20 @@ function openSettingsSheet() {
         ${manageRows}
         <div class="inline-row">
           <input type="text" class="field-input" id="newMemberName" placeholder="Add friend name..." maxlength="32" />
-          <button type="button" class="soft-btn" style="height:44px;padding:0 16px;" id="addMemberSubmitBtn">Add</button>
+          <button type="button" class="soft-btn" style="height:44px;padding:0 16px;" id="addMemberSubmitBtn">Add member</button>
         </div>
       </div>
 
       <div class="settings-section">
-        <h3>Install as phone app</h3>
+        <h3>Install on phone</h3>
         <ol class="install-steps">
-          <li><strong>iPhone (Safari):</strong> Tap Share, then <strong>Add to Home Screen</strong>.</li>
-          <li><strong>Android (Chrome):</strong> Tap the menu, then <strong>Install app</strong>.</li>
+          <li><strong>iPhone (Safari):</strong> Share → <strong>Add to Home Screen</strong>.</li>
+          <li><strong>Android (Chrome):</strong> Menu → <strong>Install app</strong>.</li>
         </ol>
       </div>
 
       <div class="settings-section">
-        <h3>Persistent memory & backups</h3>
+        <h3>Data & backups</h3>
         <div class="backup-grid">
           <a href="/api/export" class="crew-action-btn" style="text-decoration:none;">Export JSON</a>
           <label class="crew-action-btn" style="cursor:pointer;">
@@ -1875,7 +1960,9 @@ function openSettingsSheet() {
     });
   });
 
-  body.querySelector("#saveChallengeBtn")?.addEventListener("click", async () => {
+  body.querySelector("#saveChallengeBtn")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
     try {
       const patch = {
         title: body.querySelector("#chTitleInput").value.trim(),
@@ -1890,15 +1977,20 @@ function openSettingsSheet() {
       });
       appState.data = res.state;
       appState.selectedDay = res.state.challenge.activeDay;
+      syncUrlState();
       renderAll();
       openSettingsSheet();
       showToast("Schedule saved");
     } catch (err) {
       showToast(err.message);
+    } finally {
+      btn.disabled = false;
     }
   });
 
-  body.querySelector("#saveSheetsBtn")?.addEventListener("click", async () => {
+  body.querySelector("#saveSheetsBtn")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
     try {
       const secretVal = body.querySelector("#sheetsSecretInput").value.trim();
       const payload = {
@@ -1913,13 +2005,17 @@ function openSettingsSheet() {
       });
       appState.data = res.state;
       openSettingsSheet();
-      showToast("Sheets config saved");
+      showToast("Sync saved");
     } catch (err) {
       showToast(err.message);
+    } finally {
+      btn.disabled = false;
     }
   });
 
-  body.querySelector("#syncSheetsNowBtn")?.addEventListener("click", async () => {
+  body.querySelector("#syncSheetsNowBtn")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
     try {
       const webhookUrl = body.querySelector("#sheetsUrlInput").value.trim();
       const secretVal = body.querySelector("#sheetsSecretInput").value.trim();
@@ -1946,6 +2042,8 @@ function openSettingsSheet() {
     } catch (err) {
       showToast(err.message);
       loadState().catch(() => {});
+    } finally {
+      btn.disabled = false;
     }
   });
 
@@ -2105,6 +2203,7 @@ if ("serviceWorker" in navigator) {
 }
 
 applyTheme(localStorage.getItem(STORAGE_THEME_KEY) || "light");
+readInitialUrlState();
 bindPasscodeGate();
 bindEvents();
 initApp();
