@@ -64,8 +64,8 @@
   --glass-bg: rgba(255, 255, 255, 0.60);
   --glass-bg-strong: rgba(255, 255, 255, 0.84);
   --glass-bg-sub: rgba(15, 23, 42, 0.048);
-  --glass-sheet-bg: rgba(247, 249, 253, 0.90);
-  --backdrop-dim: rgba(15, 23, 42, 0.26);
+  --glass-sheet-bg: rgba(248, 250, 253, 0.96);
+  --backdrop-dim: rgba(15, 23, 42, 0.34);
 
   /* Unified 3-Tier Optical Borders */
   --border-glass: rgba(255, 255, 255, 0.82);
@@ -111,8 +111,8 @@ html[data-theme="dark"] {
   --glass-bg: rgba(24, 30, 42, 0.62);
   --glass-bg-strong: rgba(38, 46, 62, 0.84);
   --glass-bg-sub: rgba(255, 255, 255, 0.075);
-  --glass-sheet-bg: rgba(20, 25, 36, 0.92);
-  --backdrop-dim: rgba(0, 0, 0, 0.56);
+  --glass-sheet-bg: rgba(18, 23, 33, 0.96);
+  --backdrop-dim: rgba(0, 0, 0, 0.62);
 
   --border-glass: rgba(255, 255, 255, 0.14);
   --border-hairline: rgba(255, 255, 255, 0.085);
@@ -777,11 +777,9 @@ input:focus-visible {
 .pulse-strip {
   display: flex;
   align-items: center;
-  gap: var(--s-2);
-  padding: var(--s-2) var(--s-3);
+  gap: 6px;
+  padding: var(--s-2) var(--gutter);
   margin: 0 calc(var(--gutter) * -1) var(--gap-section);
-  padding-left: var(--gutter);
-  padding-right: var(--gutter);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -795,7 +793,7 @@ input:focus-visible {
   flex-direction: column;
   align-items: center;
   gap: 5px;
-  min-width: 56px;
+  min-width: 54px;
   padding: 6px 4px;
   border-radius: var(--r-sub);
   border: 1px solid transparent;
@@ -1873,6 +1871,18 @@ html[data-theme="dark"] .switch-track {
   background: var(--glass-bg-strong);
   color: var(--ink-1);
   box-shadow: var(--shadow-control);
+}
+
+html[data-theme="dark"] .ios-seg {
+  background: rgba(0, 0, 0, 0.34);
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
+html[data-theme="dark"] .ios-seg button.is-active {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 3px 10px -2px rgba(0, 0, 0, 0.45);
 }
 
 .crew-manage-row {

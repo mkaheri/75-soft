@@ -281,6 +281,25 @@ async function loadState() {
 }
 
 async function patchEntry(memberId, day, patch) {
+  // Optimistic local merge so rapid taps (+0.5 L, +1 pg) feel instantaneously native
+  const key = `${memberId}:${day}`;
+  const current = getEntry(memberId, day);
+  const optimistic = { ...current, ...patch };
+  if ("waterLiters" in patch && !("waterDone" in patch)) {
+    optimistic.waterDone = Number(patch.waterLiters) >= 3;
+  } else if ("waterDone" in patch && !("waterLiters" in patch)) {
+    optimistic.waterLiters = patch.waterDone ? Math.max(Number(current.waterLiters) || 0, 3) : 0;
+  }
+  if ("pagesRead" in patch && !("readDone" in patch)) {
+    optimistic.readDone = Number(patch.pagesRead) >= 10;
+  } else if ("readDone" in patch && !("pagesRead" in patch)) {
+    optimistic.pagesRead = patch.readDone ? Math.max(Number(current.pagesRead) || 0, 10) : 0;
+  }
+  if (appState.data?.entries) {
+    appState.data.entries[key] = optimistic;
+    renderAll();
+  }
+
   setSaveStatus("saving", "Saving");
   try {
     const result = await api(`/api/entries/${encodeURIComponent(memberId)}/${day}`, {
@@ -291,6 +310,10 @@ async function patchEntry(memberId, day, patch) {
     setSaveStatus("saved", "Saved");
     renderAll();
   } catch (err) {
+    if (appState.data?.entries) {
+      appState.data.entries[key] = current;
+      renderAll();
+    }
     setSaveStatus("error", "Error");
     showToast(err.message);
   }
@@ -527,7 +550,7 @@ function renderTodayView() {
         </div>
         <div class="chip-row">
           ${WORKOUT_TAGS.map(
-            (tag) => `<button type="button" class="chip-btn ${entry.workoutNote === tag ? "is-active" : ""}" data-workout-tag="${tag}" ${disabledAttr}>${tag}</button>`
+            (tag) => `<button type="button" class="chip-btn ${entry.workout && entry.workoutNote === tag ? "is-active" : ""}" data-workout-tag="${tag}" ${disabledAttr}>${tag}</button>`
           ).join("")}
         </div>
       </article>
@@ -991,7 +1014,7 @@ function renderCrewView() {
 
           <div class="crew-actions">
             <button type="button" class="crew-action-btn is-primary" data-inspect-member="${escapeHtml(m.id)}">
-              ${isMe ? "Open" : ICONS.eye}
+              ${isMe ? "" : ICONS.eye}
               <span>${isMe ? `Open Day ${day}` : `Peek Day ${day}`}</span>
             </button>
             <button type="button" class="crew-action-btn" data-cheer-member="${escapeHtml(m.id)}">
