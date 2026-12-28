@@ -55,8 +55,22 @@ Open `http://localhost:3075`. All changes persist atomically to `data/store.json
 npm test
 ```
 
-Runs the unit test suite (`node --test tests/store.test.mjs`) covering persistence across restarts, daily completion rules, weekly cheat-meal rollover, crew management, and fresh resets.
+Runs the unit test suites (`node --test tests/store.test.mjs tests/firestore.test.mjs`) covering local JSON fallback, Cloud Firestore persistence/hydration, startup guards, daily completion rules, weekly cheat-meal rollover, crew management, Google Sheets sync, and clean Day 1 resets.
 
 ### Deployment Notes
 
-A `Dockerfile` is included for container hosts (such as Cloud Run). For multi-user cloud persistence across restarts, swap the JSON file backend in `lib/store.mjs` for a persistent volume or managed database (such as SQLite/D1 or Postgres).
+Production runs on **Google Cloud Run** (`seventy-five-soft`, `us-east1`) backed by **Cloud Firestore Enterprise** (`seventy-five-soft-db`), with local synchronous JSON fallback for offline dev and `npm test` (when Firestore env vars aren't set). A `Dockerfile` is also included for standard container builds; on Google Cloud Starter Tier, deploy directly via `gcloud alpha run deploy --source . --no-build --base-image=nodejs22 --run-upload --max=1 --no-cpu-boost`.
+
+Required Cloud Run environment variables (keep unchanged across redeploys so existing user data stays attached):
+
+- `NODE_ENV=production`
+- `FIRESTORE_DATABASE_ID=seventy-five-soft-db`
+- `GOOGLE_CLOUD_PROJECT=<your-gcp-project-id>`
+- `GROUP_PASSCODE=<passcode>` *(optional — defaults to `1998`; changing it logs out existing phone cookies)*
+
+Safe-redeploy checklist:
+
+1. **Back up first:** Download a snapshot via **Settings → Export JSON** (`GET /api/export`) before major updates.
+2. **Keep Firestore wired on `main`:** Always deploy builds that include the Firestore layer in `lib/store.mjs` (`ChallengeStore` also refuses to boot on Cloud Run with ephemeral JSON storage unless `ALLOW_EPHEMERAL_JSON_ON_CLOUD_RUN=1` is set).
+3. **Preserve backward-compatible defaults:** Never change `FIRESTORE_DATABASE_ID` or remove/rename persisted fields without keeping defaults in `#normalizeState()`. `challenges/default` is only seeded when all four Firestore collections (`challenges`, `members`, `entries`, `cheers`) are completely empty.
+4. **Never commit secrets:** Keep `firebase-applet-config.json` and exported backups out of git (ignored via `.gitignore`).

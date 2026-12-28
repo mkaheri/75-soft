@@ -407,3 +407,110 @@ test("Firestore hydrates legacy docs lacking sheetsSync, avatarDataUrl, and curr
   );
   assert.deepEqual(store.getState(), before);
 });
+
+test("Firestore never wipes existing members or entries when challenges/default is missing", async () => {
+  const db = createMockFirestore();
+  db._getCollection("members").set("m_1", {
+    id: "m_1",
+    name: "Mahir",
+    initials: "M",
+    accent: "#007AFF",
+    isHost: true,
+    avatarDataUrl: TINY_PNG,
+    currentBook: "Dune",
+    order: 0,
+  });
+  db._getCollection("entries").set("m_1:1", {
+    memberId: "m_1",
+    day: 1,
+    workout: true,
+    workoutNote: "Tennis",
+  });
+
+  const store = await makeStore(db);
+  assert.equal(store.getState().members.length, 1);
+  assert.equal(store.getState().members[0].name, "Mahir");
+  assert.equal(store.getState().members[0].currentBook, "Dune");
+  assert.equal(store.getState().entries["m_1:1"].workout, true);
+  assert.equal(store.getState().entries["m_1:1"].workoutNote, "Tennis");
+  assert.equal(store.getState().entries["m_1:1"].pagesRead, 0);
+  assert.equal(store.getState().entries["m_1:1"].waterLiters, 0);
+  assert.equal(db._getCollection("challenges").has("default"), true);
+});
+
+test("ChallengeStore preserves weeklyCheatMealLimit: 0 and normalizes partial entries and malformed keys", async () => {
+  const db = createMockFirestore();
+  const store = await makeStore(db);
+
+  await store.mutate(() =>
+    store.importState({
+      challenge: {
+        title: "   Strict Crew   ",
+        startDate: "2026-12-28",
+        timeZone: "America/Chicago",
+        activeDay: 2,
+        weeklyCheatMealLimit: 0,
+      },
+      members: [
+        { id: "bad/id", name: "Alex", accent: "#007AFF", isHost: true },
+        { id: "m_1", name: "Sam", accent: "not-a-color" },
+      ],
+      entries: {
+        "m_1:1": { workout: 1, pagesRead: 999, waterLiters: 8.44, note: "x".repeat(400) },
+        "bad/key": { workout: true },
+      },
+      cheers: [
+        { id: "c/bad", fromMemberId: "m_1", toMemberId: "m_1", day: 99, message: "Hi!" },
+        "not-an-object",
+      ],
+    })
+  );
+
+  const state = store.getState();
+  assert.equal(state.challenge.title, "Strict Crew");
+  assert.equal(state.challenge.weeklyCheatMealLimit, 0);
+  assert.equal(state.members[0].id, "m_1");
+  assert.equal(state.members[1].id, "m_2");
+  assert.equal(state.entries["bad/key"], undefined);
+  assert.equal(state.entries["m_1:1"].workout, true);
+  assert.equal(state.entries["m_1:1"].pagesRead, 500);
+  assert.equal(state.entries["m_1:1"].waterLiters, 6);
+  assert.equal(state.entries["m_1:1"].note.length, 280);
+  assert.equal(state.cheers.length, 1);
+  assert.equal(state.cheers[0].id, "c_1");
+  assert.equal(state.cheers[0].day, 75);
+});
+
+test("ChallengeStore refuses ephemeral JSON on Cloud Run and rejects invalid FIRESTORE_DATABASE_ID", () => {
+  const savedKService = process.env.K_SERVICE;
+  const savedBackend = process.env.STORE_BACKEND;
+  const savedAllow = process.env.ALLOW_EPHEMERAL_JSON_ON_CLOUD_RUN;
+  const savedDbId = process.env.FIRESTORE_DATABASE_ID;
+  try {
+    process.env.K_SERVICE = "seventy-five-soft";
+    process.env.STORE_BACKEND = "json";
+    delete process.env.ALLOW_EPHEMERAL_JSON_ON_CLOUD_RUN;
+    assert.throws(
+      () => new ChallengeStore("/tmp/nonexistent-75soft.json"),
+      /ephemeral JSON storage/
+    );
+
+    delete process.env.K_SERVICE;
+    delete process.env.STORE_BACKEND;
+    process.env.FIRESTORE_DATABASE_ID = "INVALID DB!";
+    assert.throws(
+      () => new ChallengeStore("/unused.json", { backend: "firestore" }),
+      /Invalid FIRESTORE_DATABASE_ID/
+    );
+  } finally {
+    if (savedKService === undefined) delete process.env.K_SERVICE;
+    else process.env.K_SERVICE = savedKService;
+    if (savedBackend === undefined) delete process.env.STORE_BACKEND;
+    else process.env.STORE_BACKEND = savedBackend;
+    if (savedAllow === undefined) delete process.env.ALLOW_EPHEMERAL_JSON_ON_CLOUD_RUN;
+    else process.env.ALLOW_EPHEMERAL_JSON_ON_CLOUD_RUN = savedAllow;
+    if (savedDbId === undefined) delete process.env.FIRESTORE_DATABASE_ID;
+    else process.env.FIRESTORE_DATABASE_ID = savedDbId;
+  }
+});
+
