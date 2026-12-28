@@ -1,4 +1,4 @@
-const CACHE_NAME = "75soft-shell-v3";
+const CACHE_NAME = "75soft-shell-v4";
 const APP_SHELL = [
   "/",
   "/styles.css",
