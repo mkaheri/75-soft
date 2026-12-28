@@ -5,3 +5,8 @@ node_modules/
 .env
 .env.*
 firebase-applet-config.json
+mobile/node_modules/
+mobile/www/
+mobile/ios/App/Pods/
+mobile/ios/DerivedData/
+*.xcuserstate

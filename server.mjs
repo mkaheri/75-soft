@@ -28,9 +28,46 @@ function parseCookies(header) {
   return out;
 }
 
+const ALLOWED_CORS_ORIGINS = new Set([
+  "capacitor://localhost",
+  "ionic://localhost",
+  "http://localhost",
+  "https://localhost",
+]);
+const LOCAL_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+
+function getAllowedCorsOrigin(req) {
+  const origin = String(req.headers.origin || "").trim();
+  if (!origin) return null;
+  if (ALLOWED_CORS_ORIGINS.has(origin) || LOCAL_ORIGIN_RE.test(origin)) {
+    return origin;
+  }
+  return null;
+}
+
+function applyCorsHeaders(req, res) {
+  const origin = getAllowedCorsOrigin(req);
+  if (!origin) return;
+  res.setHeader("Access-Control-Allow-Origin", origin);
+  res.setHeader("Vary", "Origin");
+  res.setHeader("Access-Control-Allow-Credentials", "true");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, x-sync-secret");
+}
+
 function isRequestAuthenticated(req) {
   const cookies = parseCookies(req.headers.cookie);
-  return isValidAuthToken(cookies[AUTH_COOKIE], DEFAULT_PASSCODE);
+  if (isValidAuthToken(cookies[AUTH_COOKIE], DEFAULT_PASSCODE)) {
+    return true;
+  }
+  const authHeader = String(req.headers.authorization || "").trim();
+  if (/^Bearer\s+/i.test(authHeader)) {
+    const bearer = authHeader.replace(/^Bearer\s+/i, "").trim();
+    if (isValidAuthToken(bearer, DEFAULT_PASSCODE)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -125,7 +162,13 @@ function serveStatic(req, res, pathname) {
 }
 
 const server = http.createServer(async (req, res) => {
+  applyCorsHeaders(req, res);
   const method = req.method || "GET";
+  if (method === "OPTIONS") {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
   const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
   const pathname = url.pathname;
 
@@ -151,7 +194,7 @@ const server = http.createServer(async (req, res) => {
       }
       const token = makeAuthToken(DEFAULT_PASSCODE);
       const secureFlag = process.env.K_SERVICE || process.env.NODE_ENV === "production" ? "; Secure" : "";
-      const payload = JSON.stringify({ ok: true });
+      const payload = JSON.stringify({ ok: true, token });
       res.writeHead(200, {
         "Content-Type": "application/json; charset=utf-8",
         "Cache-Control": "no-store",

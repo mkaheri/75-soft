@@ -514,3 +514,56 @@ test("ChallengeStore refuses ephemeral JSON on Cloud Run and rejects invalid FIR
   }
 });
 
+test("Firestore persists and rehydrates multi-select workoutTypes and Apple Health workouts[]", async () => {
+  const db = createMockFirestore();
+  const store = await makeStore(db);
+
+  await store.mutate(() =>
+    store.upsertEntry("m_1", 2, {
+      workout: true,
+      workoutTypes: ["Run", "Lift"],
+      workouts: [
+        {
+          id: "hk_1",
+          source: "apple_health",
+          activityType: "Running",
+          chip: "Run",
+          title: "Outdoor Run",
+          startTime: "2026-12-29T13:15:00Z",
+          endTime: "2026-12-29T14:04:00Z",
+          durationMinutes: 49,
+          distanceMiles: 4.62,
+          activeCalories: 518,
+          avgHeartRate: 154,
+          maxHeartRate: 172,
+          deviceName: "Apple Watch",
+        },
+        {
+          id: "hk_2",
+          source: "apple_health",
+          activityType: "Weight Training",
+          chip: "Lift",
+          title: "Upper Body Lift",
+          startTime: "2026-12-29T23:00:00Z",
+          endTime: "2026-12-29T23:35:00Z",
+          durationMinutes: 35,
+          distanceMiles: null,
+          activeCalories: 310,
+          avgHeartRate: 128,
+          maxHeartRate: 149,
+          deviceName: "Apple Watch",
+        },
+      ],
+    })
+  );
+
+  const reloaded = await makeStore(db);
+  const entry = reloaded.getState().entries["m_1:2"];
+  assert.deepEqual(entry.workoutTypes, ["Run", "Lift"]);
+  assert.equal(entry.workoutNote, "Run + Lift");
+  assert.equal(entry.workouts.length, 2);
+  assert.equal(entry.workouts[0].title, "Outdoor Run");
+  assert.equal(entry.workouts[0].distanceMiles, 4.62);
+  assert.equal(entry.workouts[1].title, "Upper Body Lift");
+  assert.equal(entry.workouts[1].distanceMiles, null);
+});

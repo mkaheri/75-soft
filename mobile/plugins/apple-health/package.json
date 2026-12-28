@@ -1,0 +1,19 @@
+{
+  "name": "cap-apple-health",
+  "version": "1.0.0",
+  "description": "Local Capacitor 8 iOS Apple HealthKit plugin for 75 Soft",
+  "main": "dist/index.js",
+  "files": [
+    "ios/Sources",
+    "Package.swift",
+    "dist"
+  ],
+  "capacitor": {
+    "ios": {
+      "src": "ios"
+    }
+  },
+  "peerDependencies": {
+    "@capacitor/core": "^8.0.0"
+  }
+}

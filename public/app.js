@@ -24,6 +24,10 @@ const CHEER_PRESETS = [
 
 const STORAGE_ME_KEY = "75soft_me";
 const STORAGE_THEME_KEY = "75soft_theme";
+const STORAGE_AUTH_TOKEN_KEY = "75soft_auth_token";
+const STORAGE_HEALTH_CONNECTED_KEY = "75soft_apple_health_connected";
+const STORAGE_API_BASE_KEY = "75soft_api_base";
+const DEFAULT_NATIVE_API_BASE = "https://seventy-five-soft.cloud.run";
 
 const TIME_ZONES = [
   { id: "America/Chicago", label: "Central (CST / CDT)" },
@@ -66,8 +70,15 @@ const ICONS = {
   note: `<svg class="icon-20" viewBox="0 0 24 24" fill="none"><path d="M4.5 19.5l3.6-.8L18.7 8.1a2 2 0 000-2.8l-.2-.2a2 2 0 00-2.8 0L5.1 15.7l-.6 3.8z" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round"/></svg>`,
   chevronLeft: `<svg class="icon-16" viewBox="0 0 24 24" fill="none"><path d="M14.5 6.5L9 12l5.5 5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   chevronRight: `<svg class="icon-16" viewBox="0 0 24 24" fill="none"><path d="M9.5 6.5L15 12l-5.5 5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  chevronDown: `<svg class="health-summary-chevron" viewBox="0 0 24 24" fill="none"><path d="M6 9.5l6 6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   plus: `<svg class="icon-16" viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
   eye: `<svg class="icon-16" viewBox="0 0 24 24" fill="none"><path d="M2.8 12S6.5 6 12 6s9.2 6 9.2 6-3.7 6-9.2 6-9.2-6-9.2-6z" stroke="currentColor" stroke-width="1.85"/><circle cx="12" cy="12" r="2.6" stroke="currentColor" stroke-width="1.85"/></svg>`,
+  heartSolid: `<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`,
+  clock: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5l3 1.8"/></svg>`,
+  route: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18h4a3.5 3.5 0 000-7h-1a3.5 3.5 0 010-7h4"/></svg>`,
+  flame: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.8c2.6 3.5 6 6.2 6 10.6a6 6 0 11-12 0c0-2.1 1-4.1 2.4-5.7.2 1.8 1.2 2.9 2.3 3.2-.5-2.7.2-5.7 1.3-8.1z"/></svg>`,
+  heartLine: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.2-5.5 3.8 11 2.5-5.5H21"/></svg>`,
+  activity: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17l4.5-6 3.8 4 4.2-6L20 13"/></svg>`,
 };
 
 const appState = {
@@ -79,6 +90,10 @@ const appState = {
   selectedDay: null,
   allowEditOther: false,
   customWorkoutOpen: false,
+  workoutDrawerOpen: {},
+  workoutSessionIdx: {},
+  healthSyncInFlight: false,
+  lastHealthSig: {},
   confirmClearDay: false,
   confirmClearTimer: null,
   lastSheetTrigger: null,
@@ -110,9 +125,137 @@ function readInitialUrlState() {
   }
 }
 
+function isNativeCapacitor() {
+  return Boolean(window.Capacitor?.isNativePlatform?.());
+}
+
+function isNativeIos() {
+  return isNativeCapacitor() && window.Capacitor?.getPlatform?.() === "ios";
+}
+
+function getAppleHealthPlugin() {
+  return window.Capacitor?.Plugins?.AppleHealth || null;
+}
+
+function isHealthConnected() {
+  return localStorage.getItem(STORAGE_HEALTH_CONNECTED_KEY) === "1";
+}
+
+function triggerHaptic(kind = "light") {
+  try {
+    const haptics = window.Capacitor?.Plugins?.Haptics;
+    if (!haptics) return;
+    if (kind === "success") {
+      haptics.notification?.({ type: "SUCCESS" });
+    } else if (kind === "medium") {
+      haptics.impact?.({ style: "MEDIUM" });
+    } else {
+      haptics.impact?.({ style: "LIGHT" });
+    }
+  } catch {
+    // Non-fatal on browsers or older native builds
+  }
+}
+
+function getApiBase() {
+  if (!isNativeCapacitor()) return "";
+  const stored = (localStorage.getItem(STORAGE_API_BASE_KEY) || "").trim().replace(/\/+$/, "");
+  return stored || DEFAULT_NATIVE_API_BASE;
+}
+
+function apiUrl(path) {
+  if (/^https?:\/\//i.test(path)) return path;
+  return `${getApiBase()}${path}`;
+}
+
+function getChallengeDayIso(startDateStr, day) {
+  const [y, m, d] = String(startDateStr || "2026-12-28").split("-").map(Number);
+  const dt = new Date(Date.UTC(y || 2026, (m || 12) - 1, (d || 28) + (day - 1)));
+  return dt.toISOString().slice(0, 10);
+}
+
+function getEntryWorkoutTypes(entry) {
+  const raw = Array.isArray(entry?.workoutTypes) && entry.workoutTypes.length > 0
+    ? entry.workoutTypes
+    : typeof entry?.workoutNote === "string" && entry.workoutNote.trim()
+    ? entry.workoutNote.split(/\s*\+\s*/)
+    : [];
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    const tag = String(item || "").trim().slice(0, 40);
+    if (!tag) continue;
+    const key = tag.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(tag);
+  }
+  return out;
+}
+
+function formatSelectedWorkouts(types) {
+  if (!Array.isArray(types) || types.length === 0) return "";
+  if (types.length === 1) return types[0];
+  if (types.length === 2) return `${types[0]} + ${types[1]}`;
+  return `${types[0]} + ${types[1]} +${types.length - 2}`;
+}
+
+function formatShortTime(iso, tz) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  try {
+    return d.toLocaleTimeString("en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone: tz || "America/Chicago",
+    });
+  } catch {
+    return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  }
+}
+
+function formatWorkoutTimeRange(startIso, endIso, tz) {
+  const start = formatShortTime(startIso, tz);
+  const end = formatShortTime(endIso, tz);
+  if (!start) return "";
+  if (!end || start === end) return start;
+  const startPeriod = start.slice(-2);
+  const endPeriod = end.slice(-2);
+  if (startPeriod === endPeriod && (startPeriod === "AM" || startPeriod === "PM")) {
+    return `${start.slice(0, -3)} – ${end}`;
+  }
+  return `${start} – ${end}`;
+}
+
+function formatPace(durationMin, miles) {
+  const d = Number(durationMin);
+  const m = Number(miles);
+  if (!Number.isFinite(d) || !Number.isFinite(m) || d <= 0 || m <= 0) return "";
+  const secPerMile = Math.round((d * 60) / m);
+  const mins = Math.floor(secPerMile / 60);
+  const secs = secPerMile % 60;
+  return `${mins}:${String(secs).padStart(2, "0")} /mi`;
+}
+
+function workoutListSignature(workouts) {
+  return JSON.stringify(
+    (Array.isArray(workouts) ? workouts : []).map((w) => [
+      w.id || "",
+      Number(w.durationMinutes) || 0,
+      w.distanceMiles ?? null,
+      w.activeCalories ?? null,
+      w.avgHeartRate ?? null,
+      w.maxHeartRate ?? null,
+    ])
+  );
+}
+
 function isDayEmpty(entry) {
   return !(
     entry.workout ||
+    getEntryWorkoutTypes(entry).length > 0 ||
+    (Array.isArray(entry.workouts) && entry.workouts.length > 0) ||
     entry.noAlcohol ||
     Number(entry.pagesRead) > 0 ||
     entry.readDone ||
@@ -153,6 +296,8 @@ function getEntry(memberId, day) {
   return {
     workout: false,
     workoutNote: "",
+    workoutTypes: [],
+    workouts: [],
     noAlcohol: false,
     pagesRead: 0,
     readDone: false,
@@ -581,13 +726,20 @@ function setSaveStatus(mode, text) {
    ============================================================ */
 
 async function api(url, options = {}) {
-  const res = await fetch(url, {
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
+  const token = localStorage.getItem(STORAGE_AUTH_TOKEN_KEY);
+  const headers = {
+    "Content-Type": "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(options.headers || {}),
+  };
+  const res = await fetch(apiUrl(url), {
+    credentials: isNativeCapacitor() ? "omit" : "same-origin",
     ...options,
+    headers,
   });
   const body = await res.json().catch(() => ({}));
   if (res.status === 401 && !url.startsWith("/api/auth/")) {
+    localStorage.removeItem(STORAGE_AUTH_TOKEN_KEY);
     showPasscodeGate();
     throw new Error(body.error || "Passcode required");
   }
@@ -626,10 +778,13 @@ function bindPasscodeGate() {
     btn.disabled = true;
     errEl?.classList.add("hidden");
     try {
-      await api("/api/auth/verify", {
+      const res = await api("/api/auth/verify", {
         method: "POST",
         body: JSON.stringify({ passcode: code }),
       });
+      if (res?.token) {
+        localStorage.setItem(STORAGE_AUTH_TOKEN_KEY, res.token);
+      }
       hidePasscodeGate();
       await loadState();
     } catch {
@@ -696,6 +851,107 @@ async function loadState() {
 
   if (!appState.meId) {
     openIdentitySheet(true);
+    return;
+  }
+
+  if (isNativeIos() && getAppleHealthPlugin() && isHealthConnected() && appState.selectedDay) {
+    syncAppleHealthForDay(appState.selectedDay, { silent: true });
+  }
+}
+
+async function connectAppleHealth() {
+  const plugin = getAppleHealthPlugin();
+  if (!isNativeIos() || !plugin) {
+    showToast("Apple Health is only available in the iOS app.");
+    return;
+  }
+  try {
+    const avail = await plugin.isAvailable();
+    if (!avail?.available) {
+      showToast("Apple Health is unavailable on this device.");
+      return;
+    }
+    await plugin.requestAuthorization();
+    localStorage.setItem(STORAGE_HEALTH_CONNECTED_KEY, "1");
+    triggerHaptic("success");
+    showToast("Apple Health connected");
+    await syncAppleHealthForDay(appState.selectedDay, { silent: false });
+  } catch (err) {
+    showToast(err?.message || "Could not connect Apple Health.");
+  }
+}
+
+async function syncAppleHealthForDay(day, { silent = false } = {}) {
+  const plugin = getAppleHealthPlugin();
+  if (!isNativeIos() || !plugin || !appState.meId || !appState.data || appState.healthSyncInFlight) {
+    return;
+  }
+  const targetDay = Math.max(1, Math.min(appState.data.challenge.totalDays || 75, Number(day) || appState.selectedDay));
+  const memberId = appState.meId;
+  const key = `${memberId}:${targetDay}`;
+  const current = getEntry(memberId, targetDay);
+  const dateStr = getChallengeDayIso(appState.data.challenge.startDate, targetDay);
+  const timeZone = appState.data.challenge.timeZone || "America/Chicago";
+
+  appState.healthSyncInFlight = true;
+  if (!silent && appState.view === "today") renderTodayView();
+
+  try {
+    const res = await plugin.getWorkoutsForDate({ date: dateStr, timeZone });
+    const rawWorkouts = Array.isArray(res?.workouts) ? res.workouts.slice(0, 12) : [];
+    const sig = workoutListSignature(rawWorkouts);
+    const existingSig = workoutListSignature(current.workouts);
+
+    if (rawWorkouts.length === 0) {
+      appState.lastHealthSig[key] = sig;
+      if (!silent) {
+        triggerHaptic("light");
+        showToast(`No Apple Watch workouts for Day ${targetDay}`);
+      }
+      return;
+    }
+    if (silent && (appState.lastHealthSig[key] === sig || existingSig === sig)) {
+      appState.lastHealthSig[key] = sig;
+      return;
+    }
+
+    const existingTypes = getEntryWorkoutTypes(current);
+    const seen = new Set(existingTypes.map((t) => t.toLowerCase()));
+    const nextTypes = [...existingTypes];
+    for (const w of rawWorkouts) {
+      const chip = String(w.chip || "").trim().slice(0, 40);
+      if (chip && !seen.has(chip.toLowerCase())) {
+        seen.add(chip.toLowerCase());
+        nextTypes.push(chip);
+      }
+    }
+
+    const totalMin = rawWorkouts.reduce((sum, w) => sum + (Number(w.durationMinutes) || 0), 0);
+    const nextWorkout = current.workout || totalMin >= 45;
+
+    appState.lastHealthSig[key] = sig;
+    if (rawWorkouts.length > 0 && !silent) {
+      appState.workoutDrawerOpen[key] = true;
+    }
+    await patchEntry(memberId, targetDay, {
+      workout: nextWorkout,
+      workoutTypes: nextTypes,
+      workoutNote: nextTypes.join(" + ").slice(0, 160),
+      workouts: rawWorkouts,
+    });
+    if (!silent) {
+      triggerHaptic(rawWorkouts.length > 0 ? "success" : "light");
+      showToast(
+        rawWorkouts.length > 0
+          ? `Synced ${rawWorkouts.length} workout${rawWorkouts.length === 1 ? "" : "s"}`
+          : `No Apple Watch workouts for Day ${targetDay}`
+      );
+    }
+  } catch (err) {
+    if (!silent) showToast(err?.message || "Apple Health sync failed.");
+  } finally {
+    appState.healthSyncInFlight = false;
+    if (appState.view === "today") renderTodayView();
   }
 }
 
@@ -890,10 +1146,237 @@ function renderTodayView() {
     .join("");
 
   const mindfulDone = Boolean(entry.mindfulEating && !(entry.cheatMealUsed && stats.cheatExceeded));
-  const isCustomWorkout = Boolean(entry.workoutNote && !WORKOUT_TAGS.includes(entry.workoutNote));
-  const showCustomWorkoutRow = !isReadOnly && (appState.customWorkoutOpen || isCustomWorkout);
+  const workoutTypes = getEntryWorkoutTypes(entry);
+  const customWorkoutTags = workoutTypes.filter(
+    (t) => !WORKOUT_TAGS.some((std) => std.toLowerCase() === t.toLowerCase())
+  );
+  const selectedWorkoutSummary = formatSelectedWorkouts(workoutTypes);
+  const syncedWorkouts = Array.isArray(entry.workouts) ? entry.workouts : [];
+  const totalSyncedMin = Math.round(
+    syncedWorkouts.reduce((sum, w) => sum + (Number(w.durationMinutes) || 0), 0)
+  );
+  const totalSyncedCal = Math.round(
+    syncedWorkouts.reduce((sum, w) => sum + (Number(w.activeCalories) || 0), 0)
+  );
+  const totalSyncedMiles = syncedWorkouts.reduce(
+    (sum, w) => sum + (Number(w.distanceMiles) || 0),
+    0
+  );
+  const hrValues = syncedWorkouts
+    .map((w) => Number(w.avgHeartRate))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  const overallAvgHr = hrValues.length
+    ? Math.round(hrValues.reduce((s, n) => s + n, 0) / hrValues.length)
+    : null;
+
+  let exerciseSubtitle = "";
+  if (selectedWorkoutSummary && totalSyncedMin > 0 && totalSyncedMin < 45 && !entry.workout) {
+    exerciseSubtitle = `${selectedWorkoutSummary} · ${totalSyncedMin} / 45 min logged`;
+  } else if (selectedWorkoutSummary && totalSyncedMin > 0) {
+    exerciseSubtitle = `${selectedWorkoutSummary} · ${totalSyncedMin} min`;
+  } else if (selectedWorkoutSummary) {
+    exerciseSubtitle = selectedWorkoutSummary;
+  } else if (totalSyncedMin > 0 && totalSyncedMin < 45 && !entry.workout) {
+    exerciseSubtitle = `${totalSyncedMin} / 45 min logged`;
+  } else if (totalSyncedMin > 0) {
+    exerciseSubtitle = `${totalSyncedMin} min`;
+  } else if (entry.workout) {
+    exerciseSubtitle = "Done";
+  }
+
+  const showCustomWorkoutRow = !isReadOnly && appState.customWorkoutOpen;
   const disabledAttr = isReadOnly ? "disabled" : "";
   const roClass = isReadOnly ? "is-readonly" : "";
+
+  const drawerKey = `${member.id}:${day}`;
+  const isHealthDrawerOpen = Boolean(appState.workoutDrawerOpen[drawerKey]);
+  const activeSessionIdx = syncedWorkouts.length
+    ? Math.min(syncedWorkouts.length - 1, Math.max(0, Number(appState.workoutSessionIdx[drawerKey]) || 0))
+    : 0;
+  const activeW = syncedWorkouts[activeSessionIdx] || null;
+  const showNativeHealthControls = Boolean(
+    isNativeIos() && getAppleHealthPlugin() && !isReadOnly && me && member.id === me.id
+  );
+  const healthConnected = isHealthConnected();
+
+  let healthFooterHtml = "";
+  if (syncedWorkouts.length > 0 && activeW) {
+    const partialBarHtml =
+      !entry.workout && totalSyncedMin > 0 && totalSyncedMin < 45
+        ? `
+          <div class="health-progress-wrap">
+            <div class="health-progress-head tabular">
+              <span>${totalSyncedMin} / 45 min logged</span>
+              <span class="is-rem">${45 - totalSyncedMin} min left</span>
+            </div>
+            <div class="health-progress-track">
+              <div class="health-progress-fill" style="width:${Math.min(100, Math.round((totalSyncedMin / 45) * 100))}%;"></div>
+            </div>
+          </div>
+        `
+        : "";
+
+    const summaryTopText =
+      syncedWorkouts.length === 1
+        ? `${escapeHtml(activeW.title || activeW.activityType)}${formatShortTime(activeW.startTime, ch.timeZone) ? ` <span>· ${escapeHtml(formatShortTime(activeW.startTime, ch.timeZone))}</span>` : ""}`
+        : `${syncedWorkouts.length} workouts <span>· ${totalSyncedMin} min</span>`;
+
+    const summaryParts = [];
+    if (syncedWorkouts.length === 1) {
+      if (activeW.durationMinutes > 0) summaryParts.push(`${Math.round(activeW.durationMinutes)} min`);
+      if (activeW.distanceMiles != null && activeW.distanceMiles > 0) {
+        summaryParts.push(`${Number(activeW.distanceMiles).toFixed(2)} mi`);
+      }
+      if (activeW.activeCalories != null && activeW.activeCalories > 0) {
+        summaryParts.push(`${Math.round(activeW.activeCalories)} kcal`);
+      }
+      if (activeW.avgHeartRate != null && activeW.avgHeartRate > 0) {
+        summaryParts.push(`${Math.round(activeW.avgHeartRate)} bpm`);
+      }
+    } else {
+      if (totalSyncedCal > 0) summaryParts.push(`${totalSyncedCal} kcal total`);
+      if (totalSyncedMiles > 0) summaryParts.push(`${totalSyncedMiles.toFixed(2)} mi`);
+      if (overallAvgHr) summaryParts.push(`${overallAvgHr} bpm avg`);
+    }
+
+    const activeDurationMin = Math.round(Number(activeW.durationMinutes) || 0);
+    const hasDistance = activeW.distanceMiles != null && Number(activeW.distanceMiles) > 0;
+    const activePace = hasDistance ? formatPace(activeW.durationMinutes, activeW.distanceMiles) : "";
+    const activeTimeRange = formatWorkoutTimeRange(activeW.startTime, activeW.endTime, ch.timeZone);
+    const sourceLabel = activeW.source === "manual" ? "Manual" : activeW.deviceName || "Apple Watch";
+
+    const stripHtml =
+      syncedWorkouts.length > 1
+        ? `
+          <div class="session-meta-row tabular">
+            <span id="sessionCounter">Session ${activeSessionIdx + 1} of ${syncedWorkouts.length}</span>
+          </div>
+          <div>
+            <div class="session-strip-wrap">
+              <button type="button" class="session-nav-btn is-left is-hidden" data-session-step="-1" aria-label="Previous session">
+                ${ICONS.chevronLeft}
+              </button>
+              <div class="session-strip" id="sessionStrip">
+                ${syncedWorkouts
+                  .map(
+                    (w, idx) =>
+                      `<button type="button" class="session-pill tabular ${idx === activeSessionIdx ? "is-active" : ""}" data-session-idx="${idx}">${escapeHtml(w.chip || w.title || "Workout")} · ${Math.round(Number(w.durationMinutes) || 0)}m</button>`
+                  )
+                  .join("")}
+              </div>
+              <button type="button" class="session-nav-btn is-right is-hidden" data-session-step="1" aria-label="Next session">
+                ${ICONS.chevronRight}
+              </button>
+            </div>
+            <div class="session-scroll-track" aria-hidden="true">
+              <div class="session-scroll-thumb" id="sessionScrollThumb"></div>
+            </div>
+          </div>
+        `
+        : "";
+
+    const dailyTotalHtml =
+      syncedWorkouts.length > 1
+        ? `<div class="workout-daily-total tabular">Daily total: <strong>${totalSyncedMin} min</strong>${totalSyncedCal > 0 ? ` · <strong>${totalSyncedCal} kcal</strong>` : ""}${totalSyncedMiles > 0 ? ` · <strong>${totalSyncedMiles.toFixed(2)} mi</strong>` : ""}</div>`
+        : "";
+
+    healthFooterHtml = `
+      <div class="health-footer">
+        ${partialBarHtml}
+        <button
+          type="button"
+          class="health-summary-bar"
+          data-toggle-health-drawer="1"
+          aria-expanded="${isHealthDrawerOpen}"
+        >
+          <div class="health-summary-meta">
+            <div class="health-summary-top tabular">${summaryTopText}</div>
+            ${summaryParts.length ? `<div class="health-summary-sub tabular">${escapeHtml(summaryParts.join(" · "))}</div>` : ""}
+          </div>
+          <span class="health-summary-action">
+            <span>${isHealthDrawerOpen ? "Hide" : "Details"}</span>
+            <svg class="health-summary-chevron ${isHealthDrawerOpen ? "is-open" : ""}" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9.5l6 6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+        </button>
+        <div class="health-drawer ${isHealthDrawerOpen ? "is-open" : ""}" id="healthDrawer">
+          <div class="health-drawer-inner">
+            <div class="health-drawer-content">
+              ${stripHtml}
+              <div class="workout-activity-head">
+                <div>
+                  <div class="workout-activity-title">${escapeHtml(activeW.title || activeW.activityType)}</div>
+                  ${activeTimeRange ? `<div class="workout-activity-time tabular">${escapeHtml(activeTimeRange)}</div>` : ""}
+                </div>
+                <span class="workout-source-pill">${escapeHtml(sourceLabel)}</span>
+              </div>
+              <div class="workout-stat-grid">
+                <div class="workout-stat-tile">
+                  <div class="workout-stat-label">${ICONS.clock}<span>Duration</span></div>
+                  <div class="workout-stat-value tabular">${activeDurationMin} min</div>
+                  <div class="workout-stat-sub">${escapeHtml(activeW.source === "manual" ? "Logged" : "Recorded")}</div>
+                </div>
+                ${
+                  hasDistance
+                    ? `
+                  <div class="workout-stat-tile">
+                    <div class="workout-stat-label">${ICONS.route}<span>Distance</span></div>
+                    <div class="workout-stat-value tabular">${Number(activeW.distanceMiles).toFixed(2)} mi</div>
+                    <div class="workout-stat-sub tabular">${escapeHtml(activePace || "GPS route")}</div>
+                  </div>
+                `
+                    : `
+                  <div class="workout-stat-tile">
+                    <div class="workout-stat-label">${ICONS.activity}<span>Activity</span></div>
+                    <div class="workout-stat-value">${escapeHtml(activeW.activityType || activeW.chip || "Workout")}</div>
+                    <div class="workout-stat-sub">${escapeHtml(activeW.chip || "Session")}</div>
+                  </div>
+                `
+                }
+                <div class="workout-stat-tile">
+                  <div class="workout-stat-label">${ICONS.flame}<span>Calories</span></div>
+                  <div class="workout-stat-value tabular">${activeW.activeCalories != null ? `${Math.round(activeW.activeCalories)} kcal` : "—"}</div>
+                  <div class="workout-stat-sub">Active energy</div>
+                </div>
+                <div class="workout-stat-tile">
+                  <div class="workout-stat-label">${ICONS.heartLine}<span>Heart Rate</span></div>
+                  <div class="workout-stat-value tabular">${activeW.avgHeartRate != null ? `${Math.round(activeW.avgHeartRate)} bpm` : "—"}</div>
+                  <div class="workout-stat-sub tabular">${activeW.maxHeartRate != null ? `Max ${Math.round(activeW.maxHeartRate)} bpm` : "Avg HR"}</div>
+                </div>
+              </div>
+              ${dailyTotalHtml}
+              <div class="workout-drawer-foot">
+                <span class="workout-sync-note">Synced via Apple Health</span>
+                ${
+                  showNativeHealthControls
+                    ? `<button type="button" class="mini-sync-btn" data-sync-health="1" ${appState.healthSyncInFlight ? "disabled" : ""}>${appState.healthSyncInFlight ? "Syncing..." : "Sync now"}</button>`
+                    : ""
+                }
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (showNativeHealthControls) {
+    healthFooterHtml = `
+      <div class="health-footer">
+        <div class="health-connect-row">
+          <div class="health-connect-left">
+            <span class="health-badge">${ICONS.heartSolid}</span>
+            <div class="health-connect-copy">
+              <div class="health-connect-title">${healthConnected ? "Apple Health connected" : "Connect Apple Health"}</div>
+              <div class="health-connect-sub">${healthConnected ? "No watch workouts yet today" : "Auto-sync workouts"}</div>
+            </div>
+          </div>
+          ${
+            healthConnected
+              ? `<button type="button" class="mini-sync-btn" data-sync-health="1" ${appState.healthSyncInFlight ? "disabled" : ""}>${appState.healthSyncInFlight ? "Syncing..." : "Sync now"}</button>`
+              : `<button type="button" class="health-connect-btn" id="connectAppleHealthBtn">Connect</button>`
+          }
+        </div>
+      </div>
+    `;
+  }
 
   container.innerHTML = `
     ${
@@ -975,7 +1458,7 @@ function renderTodayView() {
             <div class="ticker-icon">${ICONS.dumbbell}</div>
             <div>
               <h2 class="ticker-title">45-Min Exercise</h2>
-              ${entry.workout ? `<p class="ticker-desc">${entry.workoutNote ? escapeHtml(entry.workoutNote) : "Done"}</p>` : ""}
+              ${exerciseSubtitle ? `<p class="ticker-desc tabular">${escapeHtml(exerciseSubtitle)}</p>` : ""}
             </div>
           </div>
           <button
@@ -988,10 +1471,17 @@ function renderTodayView() {
           >${ICONS.check}</button>
         </div>
         <div class="chip-row">
-          ${WORKOUT_TAGS.map(
-            (tag) => `<button type="button" class="chip-btn ${entry.workout && entry.workoutNote === tag ? "is-active" : ""}" data-workout-tag="${tag}" ${disabledAttr}>${tag}</button>`
-          ).join("")}
-          <button type="button" class="chip-btn ${(entry.workout && isCustomWorkout) || appState.customWorkoutOpen ? "is-active" : ""}" id="otherWorkoutBtn" ${disabledAttr}>Other</button>
+          ${WORKOUT_TAGS.map((tag) => {
+            const active = workoutTypes.some((t) => t.toLowerCase() === tag.toLowerCase());
+            return `<button type="button" class="chip-btn ${active ? "is-active" : ""}" data-workout-tag="${tag}" aria-pressed="${active}" ${disabledAttr}>${tag}</button>`;
+          }).join("")}
+          ${customWorkoutTags
+            .map(
+              (tag) =>
+                `<button type="button" class="chip-btn is-active" data-remove-custom-workout="${escapeHtml(tag)}" aria-label="Remove ${escapeHtml(tag)}" ${disabledAttr}>${escapeHtml(tag)}${!isReadOnly ? `<span class="chip-custom-remove" aria-hidden="true">×</span>` : ""}</button>`
+            )
+            .join("")}
+          <button type="button" class="chip-btn ${appState.customWorkoutOpen ? "is-active" : ""}" id="otherWorkoutBtn" ${disabledAttr}>Other</button>
         </div>
         ${
           showCustomWorkoutRow
@@ -1002,16 +1492,17 @@ function renderTodayView() {
               type="text"
               class="book-input"
               id="customWorkoutInput"
-              maxlength="60"
+              maxlength="40"
               placeholder="e.g. Swimming, Basketball, HIIT..."
-              value="${isCustomWorkout ? escapeHtml(entry.workoutNote) : ""}"
+              value=""
               aria-label="Custom workout name"
             />
-            <button type="button" class="soft-btn custom-workout-save" id="saveCustomWorkoutBtn">Save</button>
+            <button type="button" class="soft-btn custom-workout-save" id="saveCustomWorkoutBtn">Add</button>
           </div>
         `
             : ""
         }
+        ${healthFooterHtml}
       </article>
 
       <!-- 2. No Alcohol -->
@@ -1208,6 +1699,12 @@ function renderTodayView() {
     showToast(appState.allowEditOther ? `Editing ${member.name}'s log` : `Locked ${member.name}'s log`);
   });
 
+  const maybeSilentSyncForDay = () => {
+    if (isNativeIos() && getAppleHealthPlugin() && isHealthConnected() && appState.meId && appState.selectedMemberId === appState.meId) {
+      syncAppleHealthForDay(appState.selectedDay, { silent: true });
+    }
+  };
+
   container.querySelector("#prevDayBtn")?.addEventListener("click", () => {
     if (appState.selectedDay > 1) {
       appState.selectedDay -= 1;
@@ -1216,6 +1713,7 @@ function renderTodayView() {
       clearTimeout(appState.confirmClearTimer);
       syncUrlState();
       renderAll();
+      maybeSilentSyncForDay();
     }
   });
 
@@ -1227,6 +1725,7 @@ function renderTodayView() {
       clearTimeout(appState.confirmClearTimer);
       syncUrlState();
       renderAll();
+      maybeSilentSyncForDay();
     }
   });
 
@@ -1237,6 +1736,7 @@ function renderTodayView() {
     clearTimeout(appState.confirmClearTimer);
     syncUrlState();
     renderAll();
+    maybeSilentSyncForDay();
   });
 
   container.querySelector("#clearDayBtn")?.addEventListener("click", async () => {
@@ -1257,6 +1757,8 @@ function renderTodayView() {
     await patchEntry(member.id, day, {
       workout: false,
       workoutNote: "",
+      workoutTypes: [],
+      workouts: [],
       noAlcohol: false,
       pagesRead: 0,
       readDone: false,
@@ -1279,12 +1781,120 @@ function renderTodayView() {
     });
   });
 
+  // Apple Health drawer & horizontal session strip controls (active even in read-only peek mode)
+  const sessionStrip = container.querySelector("#sessionStrip");
+  const sessionThumb = container.querySelector("#sessionScrollThumb");
+  const leftNavBtn = container.querySelector('[data-session-step="-1"]');
+  const rightNavBtn = container.querySelector('[data-session-step="1"]');
+
+  const updateStripAffordances = (strip) => {
+    if (!strip) return;
+    const maxScroll = Math.max(0, strip.scrollWidth - strip.clientWidth);
+    const hasLeft = strip.scrollLeft > 4;
+    const hasRight = maxScroll - strip.scrollLeft > 4;
+    strip.classList.remove("has-fade-left", "has-fade-right", "has-fade-both");
+    if (hasLeft && hasRight) strip.classList.add("has-fade-both");
+    else if (hasLeft) strip.classList.add("has-fade-left");
+    else if (hasRight) strip.classList.add("has-fade-right");
+    leftNavBtn?.classList.toggle("is-hidden", !hasLeft);
+    rightNavBtn?.classList.toggle("is-hidden", !hasRight);
+    if (sessionThumb) {
+      if (maxScroll <= 2) {
+        sessionThumb.style.width = "100%";
+        sessionThumb.style.left = "0%";
+      } else {
+        const widthPct = Math.max(22, Math.round((strip.clientWidth / strip.scrollWidth) * 100));
+        const leftPct = (strip.scrollLeft / maxScroll) * (100 - widthPct);
+        sessionThumb.style.width = `${widthPct}%`;
+        sessionThumb.style.left = `${leftPct}%`;
+      }
+    }
+  };
+
+  if (sessionStrip) {
+    sessionStrip.addEventListener("scroll", () => updateStripAffordances(sessionStrip), { passive: true });
+    requestAnimationFrame(() => updateStripAffordances(sessionStrip));
+  }
+
+  container.querySelectorAll("[data-session-step]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (!sessionStrip) return;
+      const dir = Number(btn.dataset.sessionStep) || 1;
+      sessionStrip.scrollBy({ left: dir * 160, behavior: "smooth" });
+      setTimeout(() => updateStripAffordances(sessionStrip), 220);
+    });
+  });
+
+  container.querySelectorAll("[data-session-idx]").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      const nextIdx = Number(pill.dataset.sessionIdx);
+      if (!Number.isFinite(nextIdx)) return;
+      const prevLeft = sessionStrip ? sessionStrip.scrollLeft : 0;
+      appState.workoutSessionIdx[drawerKey] = nextIdx;
+      triggerHaptic("light");
+      renderTodayView();
+      const nextStrip = container.querySelector("#sessionStrip");
+      if (nextStrip) {
+        nextStrip.scrollLeft = prevLeft;
+        const activePill = nextStrip.querySelector(`[data-session-idx="${nextIdx}"]`);
+        activePill?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: "smooth" });
+        requestAnimationFrame(() => {
+          const thumb = container.querySelector("#sessionScrollThumb");
+          const lBtn = container.querySelector('[data-session-step="-1"]');
+          const rBtn = container.querySelector('[data-session-step="1"]');
+          const maxScroll = Math.max(0, nextStrip.scrollWidth - nextStrip.clientWidth);
+          const hasLeft = nextStrip.scrollLeft > 4;
+          const hasRight = maxScroll - nextStrip.scrollLeft > 4;
+          nextStrip.classList.remove("has-fade-left", "has-fade-right", "has-fade-both");
+          if (hasLeft && hasRight) nextStrip.classList.add("has-fade-both");
+          else if (hasLeft) nextStrip.classList.add("has-fade-left");
+          else if (hasRight) nextStrip.classList.add("has-fade-right");
+          lBtn?.classList.toggle("is-hidden", !hasLeft);
+          rBtn?.classList.toggle("is-hidden", !hasRight);
+          if (thumb) {
+            const widthPct = maxScroll <= 2 ? 100 : Math.max(22, Math.round((nextStrip.clientWidth / nextStrip.scrollWidth) * 100));
+            const leftPct = maxScroll <= 2 ? 0 : (nextStrip.scrollLeft / maxScroll) * (100 - widthPct);
+            thumb.style.width = `${widthPct}%`;
+            thumb.style.left = `${leftPct}%`;
+          }
+        });
+      }
+    });
+  });
+
+  container.querySelector("[data-toggle-health-drawer]")?.addEventListener("click", (e) => {
+    const nextOpen = !Boolean(appState.workoutDrawerOpen[drawerKey]);
+    appState.workoutDrawerOpen[drawerKey] = nextOpen;
+    triggerHaptic("light");
+    const btn = e.currentTarget;
+    btn.setAttribute("aria-expanded", String(nextOpen));
+    const actionLabel = btn.querySelector(".health-summary-action span");
+    if (actionLabel) actionLabel.textContent = nextOpen ? "Hide" : "Details";
+    btn.querySelector(".health-summary-chevron")?.classList.toggle("is-open", nextOpen);
+    container.querySelector("#healthDrawer")?.classList.toggle("is-open", nextOpen);
+    if (nextOpen && sessionStrip) {
+      requestAnimationFrame(() => updateStripAffordances(sessionStrip));
+      setTimeout(() => updateStripAffordances(sessionStrip), 300);
+    }
+  });
+
   if (isReadOnly) return;
+
+  container.querySelector("#connectAppleHealthBtn")?.addEventListener("click", () => {
+    connectAppleHealth();
+  });
+
+  container.querySelectorAll("[data-sync-health]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      syncAppleHealthForDay(day, { silent: false });
+    });
+  });
 
   container.querySelectorAll("[data-toggle]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const field = btn.dataset.toggle;
       const cur = field === "readDone" ? readDone : field === "waterDone" ? waterDone : Boolean(entry[field]);
+      triggerHaptic("light");
       patchEntry(member.id, day, { [field]: !cur });
     });
   });
@@ -1292,26 +1902,38 @@ function renderTodayView() {
   container.querySelectorAll("[data-workout-tag]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const tag = btn.dataset.workoutTag;
+      const exists = workoutTypes.some((t) => t.toLowerCase() === tag.toLowerCase());
+      const nextTypes = exists
+        ? workoutTypes.filter((t) => t.toLowerCase() !== tag.toLowerCase())
+        : [...workoutTypes, tag];
       appState.customWorkoutOpen = false;
+      triggerHaptic("light");
       patchEntry(member.id, day, {
-        workout: true,
-        workoutNote: entry.workoutNote === tag ? "" : tag,
+        workout: nextTypes.length > 0 ? true : entry.workout,
+        workoutTypes: nextTypes,
+        workoutNote: nextTypes.join(" + ").slice(0, 160),
+      });
+    });
+  });
+
+  container.querySelectorAll("[data-remove-custom-workout]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset.removeCustomWorkout;
+      const nextTypes = workoutTypes.filter((t) => t.toLowerCase() !== target.toLowerCase());
+      triggerHaptic("light");
+      patchEntry(member.id, day, {
+        workout: nextTypes.length > 0 ? true : entry.workout,
+        workoutTypes: nextTypes,
+        workoutNote: nextTypes.join(" + ").slice(0, 160),
       });
     });
   });
 
   container.querySelector("#otherWorkoutBtn")?.addEventListener("click", () => {
-    if (!appState.customWorkoutOpen && !isCustomWorkout) {
-      appState.customWorkoutOpen = true;
-      renderTodayView();
+    appState.customWorkoutOpen = !appState.customWorkoutOpen;
+    renderTodayView();
+    if (appState.customWorkoutOpen) {
       setTimeout(() => container.querySelector("#customWorkoutInput")?.focus(), 20);
-    } else if (appState.customWorkoutOpen && !isCustomWorkout) {
-      appState.customWorkoutOpen = false;
-      renderTodayView();
-    } else {
-      const inp = container.querySelector("#customWorkoutInput");
-      inp?.focus();
-      inp?.select?.();
     }
   });
 
@@ -1322,15 +1944,18 @@ function renderTodayView() {
     const commitCustomWorkout = () => {
       if (committingCustom) return;
       committingCustom = true;
-      const val = customWorkoutInput.value.trim().slice(0, 60);
-      if (val && (val !== entry.workoutNote || !entry.workout)) {
-        appState.customWorkoutOpen = false;
-        patchEntry(member.id, day, { workout: true, workoutNote: val });
-      } else if (!val && isCustomWorkout) {
-        appState.customWorkoutOpen = false;
-        patchEntry(member.id, day, { workoutNote: "" });
+      const val = customWorkoutInput.value.trim().slice(0, 40);
+      appState.customWorkoutOpen = false;
+      if (val) {
+        const exists = workoutTypes.some((t) => t.toLowerCase() === val.toLowerCase());
+        const nextTypes = exists ? workoutTypes : [...workoutTypes, val];
+        triggerHaptic("light");
+        patchEntry(member.id, day, {
+          workout: true,
+          workoutTypes: nextTypes,
+          workoutNote: nextTypes.join(" + ").slice(0, 160),
+        });
       } else {
-        appState.customWorkoutOpen = false;
         renderTodayView();
       }
     };
@@ -2450,7 +3075,7 @@ function openSettingsSheet(preserveScroll = false) {
           <button type="button" class="crew-action-btn" id="saveSheetsBtn">Save sync</button>
           <button type="button" class="crew-action-btn is-primary" id="syncSheetsNowBtn">Sync Day ${appState.selectedDay}</button>
         </div>
-        <a href="/api/export.csv" class="crew-action-btn" style="text-decoration:none;width:100%;">Download CSV</a>
+        <a href="${escapeHtml(apiUrl("/api/export.csv"))}" class="crew-action-btn" style="text-decoration:none;width:100%;">Download CSV</a>
 
         <details class="connect-details">
           <summary>How to connect</summary>
@@ -2463,6 +3088,38 @@ function openSettingsSheet(preserveScroll = false) {
         </details>
       </div>
 
+      ${
+        isNativeIos() && getAppleHealthPlugin()
+          ? `
+        <div class="settings-section">
+          <h3>Apple Health</h3>
+          <div class="sync-status ${isHealthConnected() ? "is-ok" : ""}">
+            ${isHealthConnected() ? "Connected — auto-syncing Apple Watch workouts on open & day switch." : "Not connected yet — connect to auto-sync workouts."}
+          </div>
+          <div class="backup-grid">
+            ${
+              isHealthConnected()
+                ? `<button type="button" class="crew-action-btn is-primary" id="settingsHealthSyncBtn">Sync Day ${appState.selectedDay}</button>
+                   <button type="button" class="danger-btn" id="settingsHealthDisconnectBtn" style="height:44px;">Disconnect</button>`
+                : `<button type="button" class="primary-btn is-full" id="settingsHealthConnectBtn" style="grid-column:1/-1;">Connect Apple Health</button>`
+            }
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="nativeApiBaseInput">API server URL (optional)</label>
+            <input
+              type="url"
+              class="field-input"
+              id="nativeApiBaseInput"
+              placeholder="${escapeHtml(DEFAULT_NATIVE_API_BASE)}"
+              value="${escapeHtml(localStorage.getItem(STORAGE_API_BASE_KEY) || "")}"
+            />
+            <button type="button" class="soft-btn" id="saveNativeApiBaseBtn" style="height:36px;align-self:flex-start;">Save server URL</button>
+          </div>
+        </div>
+      `
+          : ""
+      }
+
       <div class="settings-section">
         <h3>Crew (${appState.data.members.length})</h3>
         ${manageRows}
@@ -2472,18 +3129,24 @@ function openSettingsSheet(preserveScroll = false) {
         </div>
       </div>
 
-      <div class="settings-section">
-        <h3>Install on phone</h3>
-        <ol class="install-steps">
-          <li><strong>iPhone (Safari):</strong> Share → <strong>Add to Home Screen</strong>.</li>
-          <li><strong>Android (Chrome):</strong> Menu → <strong>Install app</strong>.</li>
-        </ol>
-      </div>
+      ${
+        isNativeCapacitor()
+          ? ""
+          : `
+        <div class="settings-section">
+          <h3>Install on phone</h3>
+          <ol class="install-steps">
+            <li><strong>iPhone (Safari):</strong> Share → <strong>Add to Home Screen</strong>.</li>
+            <li><strong>Android (Chrome):</strong> Menu → <strong>Install app</strong>.</li>
+          </ol>
+        </div>
+      `
+      }
 
       <div class="settings-section">
         <h3>Data & backups</h3>
         <div class="backup-grid">
-          <a href="/api/export" class="crew-action-btn" style="text-decoration:none;">Export JSON</a>
+          <a href="${escapeHtml(apiUrl("/api/export"))}" class="crew-action-btn" style="text-decoration:none;">Export JSON</a>
           <label class="crew-action-btn" style="cursor:pointer;">
             Import JSON
             <input type="file" accept="application/json" id="importFileInput" class="hidden" />
@@ -2738,6 +3401,38 @@ function openSettingsSheet(preserveScroll = false) {
     }
   });
 
+  body.querySelector("#settingsHealthConnectBtn")?.addEventListener("click", async () => {
+    await connectAppleHealth();
+    openSettingsSheet(true);
+  });
+
+  body.querySelector("#settingsHealthSyncBtn")?.addEventListener("click", async () => {
+    await syncAppleHealthForDay(appState.selectedDay, { silent: false });
+    openSettingsSheet(true);
+  });
+
+  body.querySelector("#settingsHealthDisconnectBtn")?.addEventListener("click", () => {
+    localStorage.removeItem(STORAGE_HEALTH_CONNECTED_KEY);
+    showToast("Apple Health auto-sync paused");
+    renderAll();
+    openSettingsSheet(true);
+  });
+
+  body.querySelector("#saveNativeApiBaseBtn")?.addEventListener("click", () => {
+    const raw = (body.querySelector("#nativeApiBaseInput")?.value || "").trim().replace(/\/+$/, "");
+    if (!raw) {
+      localStorage.removeItem(STORAGE_API_BASE_KEY);
+      showToast("Reset to default cloud server");
+      return;
+    }
+    if (!/^https?:\/\//i.test(raw)) {
+      showToast("URL must start with https:// or http://");
+      return;
+    }
+    localStorage.setItem(STORAGE_API_BASE_KEY, raw);
+    showToast("API server URL saved");
+  });
+
   body.querySelector("#startFreshBtn")?.addEventListener("click", async () => {
     try {
       const res = await api("/api/reset", { method: "POST", body: JSON.stringify({}) });
@@ -2834,9 +3529,22 @@ function bindEvents() {
       closeSheet();
     }
   });
+
+  document.addEventListener("visibilitychange", () => {
+    if (
+      document.visibilityState === "visible" &&
+      isNativeIos() &&
+      getAppleHealthPlugin() &&
+      isHealthConnected() &&
+      appState.meId &&
+      appState.selectedDay
+    ) {
+      syncAppleHealthForDay(appState.selectedDay, { silent: true });
+    }
+  });
 }
 
-if ("serviceWorker" in navigator) {
+if ("serviceWorker" in navigator && !isNativeCapacitor()) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   });

@@ -1,0 +1,14 @@
+{
+  "appId": "com.mkaheri.seventyfivesoft",
+  "appName": "75 Soft",
+  "webDir": "www",
+  "server": {
+    "iosScheme": "capacitor",
+    "allowNavigation": [
+      "seventy-five-soft.cloud.run"
+    ]
+  },
+  "ios": {
+    "contentInset": "never"
+  }
+}

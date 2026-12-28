@@ -220,3 +220,162 @@ test("Google Sheets 17-column rows include Book and pushDayToGoogleSheet succeed
     ctx.cleanup();
   }
 });
+
+test("multi-select workoutTypes and Apple Health workouts persist, dedupe, sort, and clear cleanly", () => {
+  const ctx = makeTempStore();
+  try {
+    // Legacy workoutNote hydration
+    ctx.store.upsertEntry("m_1", 1, { workout: true, workoutNote: "Run + Lift" });
+    let e1 = ctx.store.getState().entries["m_1:1"];
+    assert.deepEqual(e1.workoutTypes, ["Run", "Lift"]);
+    assert.equal(e1.workoutNote, "Run + Lift");
+
+    // Structured Apple Health workouts (out of order + duplicate id + Lift without distance)
+    ctx.store.upsertEntry("m_1", 1, {
+      workout: true,
+      workoutTypes: ["Run", "Lift", "run", "Yoga"],
+      workouts: [
+        {
+          id: "w_lift",
+          source: "apple_health",
+          activityType: "Weight Training",
+          chip: "Lift",
+          title: "Upper Body Lift",
+          startTime: "2026-12-28T18:05:00Z",
+          endTime: "2026-12-28T18:40:00Z",
+          durationMinutes: 35,
+          distanceMiles: 0,
+          activeCalories: 342.4,
+          avgHeartRate: 126.2,
+          maxHeartRate: 150,
+          deviceName: "Apple Watch",
+        },
+        {
+          id: "w_run",
+          source: "apple_health",
+          activityType: "Running",
+          chip: "Run",
+          title: "Morning Run",
+          startTime: "2026-12-28T13:15:00Z",
+          endTime: "2026-12-28T13:40:00Z",
+          durationMinutes: 25,
+          distanceMiles: 2.354,
+          activeCalories: 283,
+          avgHeartRate: 152,
+          maxHeartRate: 169,
+          deviceName: "Apple Watch",
+        },
+        {
+          id: "w_run",
+          source: "apple_health",
+          activityType: "Running",
+          chip: "Run",
+          title: "Duplicate Run",
+          startTime: "2026-12-28T13:15:00Z",
+          endTime: "2026-12-28T13:40:00Z",
+          durationMinutes: 25,
+        },
+      ],
+    });
+    const reloaded = new ChallengeStore(ctx.filePath);
+    e1 = reloaded.getState().entries["m_1:1"];
+    assert.deepEqual(e1.workoutTypes, ["Run", "Lift", "Yoga"]);
+    assert.equal(e1.workoutNote, "Run + Lift + Yoga");
+    assert.equal(e1.workouts.length, 2);
+    assert.equal(e1.workouts[0].id, "w_run");
+    assert.equal(e1.workouts[0].distanceMiles, 2.35);
+    assert.equal(e1.workouts[1].id, "w_lift");
+    assert.equal(e1.workouts[1].distanceMiles, null);
+    assert.equal(e1.workouts[1].activeCalories, 342);
+    assert.equal(e1.workouts[1].avgHeartRate, 126);
+
+    // Clear day removes workoutTypes and workouts
+    reloaded.upsertEntry("m_1", 1, {
+      workout: false,
+      workoutNote: "",
+      workoutTypes: [],
+      workouts: [],
+    });
+    const cleared = reloaded.getState().entries["m_1:1"];
+    assert.deepEqual(cleared.workoutTypes, []);
+    assert.deepEqual(cleared.workouts, []);
+    assert.equal(cleared.workoutNote, "");
+  } finally {
+    ctx.cleanup();
+  }
+});
+
+test("server supports capacitor://localhost CORS and Authorization Bearer auth", async () => {
+  const { spawn } = await import("node:child_process");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "75-soft-srv-"));
+  const dataFile = path.join(dir, "store.json");
+  const port = 34567;
+  const proc = spawn(process.execPath, ["server.mjs"], {
+    cwd: path.resolve(path.dirname(new URL(import.meta.url).pathname), ".."),
+    env: {
+      ...process.env,
+      PORT: String(port),
+      HOST: "127.0.0.1",
+      STORE_BACKEND: "json",
+      DATA_FILE: dataFile,
+      GROUP_PASSCODE: "1998",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("server start timeout")), 5000);
+      proc.stdout.on("data", (buf) => {
+        if (String(buf).includes("listening")) {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+      proc.on("exit", (code) => {
+        clearTimeout(timer);
+        reject(new Error(`server exited early with ${code}`));
+      });
+    });
+
+    const base = `http://127.0.0.1:${port}`;
+    const preflight = await fetch(`${base}/api/state`, {
+      method: "OPTIONS",
+      headers: { Origin: "capacitor://localhost" },
+    });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get("access-control-allow-origin"), "capacitor://localhost");
+    assert.match(preflight.headers.get("access-control-allow-headers") || "", /Authorization/i);
+
+    const verifyRes = await fetch(`${base}/api/auth/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "capacitor://localhost" },
+      body: JSON.stringify({ passcode: "1998" }),
+    });
+    assert.equal(verifyRes.status, 200);
+    assert.equal(verifyRes.headers.get("access-control-allow-origin"), "capacitor://localhost");
+    const verifyBody = await verifyRes.json();
+    assert.equal(verifyBody.ok, true);
+    assert.equal(typeof verifyBody.token, "string");
+    assert.ok(verifyBody.token.length >= 32);
+
+    const stateRes = await fetch(`${base}/api/state`, {
+      headers: {
+        Origin: "capacitor://localhost",
+        Authorization: `Bearer ${verifyBody.token}`,
+      },
+    });
+    assert.equal(stateRes.status, 200);
+    assert.equal(stateRes.headers.get("access-control-allow-origin"), "capacitor://localhost");
+    const stateBody = await stateRes.json();
+    assert.equal(stateBody.members.length, 6);
+
+    const unauthRes = await fetch(`${base}/api/state`, {
+      headers: { Authorization: "Bearer badtoken" },
+    });
+    assert.equal(unauthRes.status, 401);
+  } finally {
+    proc.kill("SIGTERM");
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
