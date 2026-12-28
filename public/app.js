@@ -13,7 +13,7 @@ const ACCENTS = [
   "#FF2D55",
 ];
 
-const WORKOUT_TAGS = ["Walk", "Run", "Lift", "Pilates", "Cycle", "Yoga"];
+const WORKOUT_TAGS = ["Walk", "Run", "Lift", "Pilates", "Cycle", "Yoga", "Tennis"];
 
 const CHEER_PRESETS = [
   "Crushing it today!",
@@ -186,9 +186,56 @@ function computeStatsForMember(memberId, upToDay) {
   };
 }
 
+function renderAvatarInner(member) {
+  if (!member) return "?";
+  if (member.avatarDataUrl) {
+    return `<img class="avatar-img" src="${escapeHtml(member.avatarDataUrl)}" alt="${escapeHtml(member.name)}" />`;
+  }
+  return escapeHtml(member.initials || "?");
+}
+
+function compressImageFileToDataUrl(file, size = 180, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    if (!file || !file.type.startsWith("image/")) {
+      reject(new Error("Please pick an image file."));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read image file."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Unsupported image format."));
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        // Square center-crop
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = (img.height - minSide) / 2;
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+        let dataUrl = canvas.toDataURL("image/webp", quality);
+        if (!dataUrl.startsWith("data:image/webp")) {
+          dataUrl = canvas.toDataURL("image/jpeg", quality);
+        }
+        resolve(dataUrl);
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function formatFullRange(startDateStr) {
+  const startLabel = formatDayDate(startDateStr, 1);
+  const endLabel = formatDayDate(startDateStr, 75);
+  return `${startLabel} → ${endLabel}`;
+}
+
 function formatDayDate(startDateStr, day) {
-  const [y, m, d] = String(startDateStr || "2027-01-01").split("-").map(Number);
-  const dt = new Date(Date.UTC(y || 2027, (m || 1) - 1, (d || 1) + (day - 1)));
+  const [y, m, d] = String(startDateStr || "2026-12-28").split("-").map(Number);
+  const dt = new Date(Date.UTC(y || 2026, (m || 12) - 1, (d || 28) + (day - 1)));
   return dt.toLocaleDateString("en-US", {
     weekday: "short",
     month: "short",
@@ -198,8 +245,8 @@ function formatDayDate(startDateStr, day) {
 }
 
 function formatShortDate(startDateStr, day) {
-  const [y, m, d] = String(startDateStr || "2027-01-01").split("-").map(Number);
-  const dt = new Date(Date.UTC(y || 2027, (m || 1) - 1, (d || 1) + (day - 1)));
+  const [y, m, d] = String(startDateStr || "2026-12-28").split("-").map(Number);
+  const dt = new Date(Date.UTC(y || 2026, (m || 12) - 1, (d || 28) + (day - 1)));
   return dt.toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
@@ -364,7 +411,7 @@ function renderHeader() {
   const me = findMember(appState.meId) || appState.data.members[0];
   if (me) {
     const avatar = document.getElementById("meAvatar");
-    avatar.textContent = me.initials;
+    avatar.innerHTML = renderAvatarInner(me);
     avatar.style.background = me.accent;
     document.getElementById("meName").textContent = me.name;
   }
@@ -450,7 +497,7 @@ function renderTodayView() {
                 stroke-dashoffset="${offset.toFixed(2)}"
               />
             </svg>
-            <span class="pulse-avatar-core" style="background:${escapeHtml(m.accent)}">${escapeHtml(m.initials)}</span>
+            <span class="pulse-avatar-core" style="background:${escapeHtml(m.accent)}">${renderAvatarInner(m)}</span>
           </span>
           <span class="pulse-name">${escapeHtml(m.name)}</span>
         </button>
@@ -840,7 +887,7 @@ function renderCalendarView() {
     .map(
       (m) => `
       <button type="button" class="member-pill ${m.id === member.id ? "is-active" : ""}" data-cal-member="${escapeHtml(m.id)}">
-        <span class="avatar-xs" style="background:${escapeHtml(m.accent)}">${escapeHtml(m.initials)}</span>
+        <span class="avatar-xs" style="background:${escapeHtml(m.accent)}">${renderAvatarInner(m)}</span>
         <span>${escapeHtml(m.name)}</span>
       </button>
     `
@@ -985,7 +1032,7 @@ function renderCrewView() {
         <article class="crew-card glass-card ${isMe ? "is-me" : ""}">
           <div class="crew-head">
             <div class="crew-identity">
-              <div class="avatar-md" style="background:${escapeHtml(m.accent)}">${escapeHtml(m.initials)}</div>
+              <div class="avatar-md" style="background:${escapeHtml(m.accent)}">${renderAvatarInner(m)}</div>
               <div style="min-width:0;">
                 <div class="crew-name-row">
                   <span class="crew-name">${escapeHtml(m.name)}</span>
@@ -1036,7 +1083,7 @@ function renderCrewView() {
           if (!from || !to) return "";
           return `
             <div class="activity-item">
-              <span class="avatar-xs" style="background:${escapeHtml(from.accent)};margin-top:2px;">${escapeHtml(from.initials)}</span>
+              <span class="avatar-xs" style="background:${escapeHtml(from.accent)};margin-top:2px;">${renderAvatarInner(from)}</span>
               <div class="activity-body">
                 <strong>${escapeHtml(from.name)}</strong> cheered <strong>${escapeHtml(to.name)}</strong>
                 <div style="color:var(--ink-2);margin-top:2px;">${escapeHtml(c.message)}</div>
@@ -1107,13 +1154,14 @@ function openIdentitySheet(isFirstRun = false) {
   let isNewMode = false;
   let pickedAccent = findMember(pickedId)?.accent || ACCENTS[0];
   let draftName = findMember(pickedId)?.name === "You" ? "" : findMember(pickedId)?.name || "";
+  let draftAvatar = findMember(pickedId)?.avatarDataUrl || null;
 
   const renderContent = () => {
     const tiles = members
       .map(
         (m) => `
         <button type="button" class="identity-tile ${!isNewMode && m.id === pickedId ? "is-selected" : ""}" data-pick-tile="${escapeHtml(m.id)}">
-          <span class="avatar-sm" style="background:${escapeHtml(m.accent)}">${escapeHtml(m.initials)}</span>
+          <span class="avatar-sm" style="background:${escapeHtml(m.accent)}">${renderAvatarInner(m)}</span>
           <span style="min-width:0;">
             <span class="identity-tile-name">${escapeHtml(m.name)}</span>
             <span class="identity-tile-sub">${m.id === appState.meId ? "Active" : "Select"}</span>
@@ -1134,14 +1182,36 @@ function openIdentitySheet(isFirstRun = false) {
     `;
 
     const displayLabel = draftName.trim() || (isNewMode ? "New Member" : findMember(pickedId)?.name || "You");
+    const previewInitial = (displayLabel.trim()[0] || "?").toUpperCase();
+    const previewInner = draftAvatar
+      ? `<img class="avatar-img" src="${escapeHtml(draftAvatar)}" alt="Preview" />`
+      : escapeHtml(previewInitial);
 
     openSheet(
       isFirstRun ? "Welcome to 75 Soft" : "Your profile",
-      isFirstRun ? "Claim your spot and type your name to start." : "Switch profiles or update your name and color.",
+      isFirstRun ? "Claim your spot, add a photo, and type your name." : "Switch profiles or update your name, photo, and color.",
       `
         <div class="identity-grid">${tiles}${addTile}</div>
 
         <div class="settings-section">
+          <div class="photo-picker-row">
+            <span class="avatar-lg" id="onboardAvatarPreview" style="background:${escapeHtml(pickedAccent)}">${previewInner}</span>
+            <div class="photo-picker-actions">
+              <span class="field-label">Profile photo</span>
+              <div class="photo-btn-group">
+                <label class="soft-btn" style="cursor:pointer;">
+                  ${draftAvatar ? "Change photo" : "Add photo"}
+                  <input type="file" accept="image/*" id="onboardPhotoInput" class="hidden" />
+                </label>
+                ${
+                  draftAvatar
+                    ? `<button type="button" class="danger-btn" id="removePhotoBtn">Remove</button>`
+                    : ""
+                }
+              </div>
+            </div>
+          </div>
+
           <div class="field-group">
             <label class="field-label" for="onboardNameInput">Your name</label>
             <input
@@ -1178,6 +1248,26 @@ function openIdentitySheet(isFirstRun = false) {
       draftName = input.value;
       const nextLabel = draftName.trim() || (isNewMode ? "New Member" : findMember(pickedId)?.name || "You");
       cta.textContent = `Continue as ${nextLabel}`;
+      if (!draftAvatar) {
+        const prev = body.querySelector("#onboardAvatarPreview");
+        if (prev) prev.textContent = (nextLabel[0] || "?").toUpperCase();
+      }
+    });
+
+    body.querySelector("#onboardPhotoInput")?.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        draftAvatar = await compressImageFileToDataUrl(file);
+        renderContent();
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    body.querySelector("#removePhotoBtn")?.addEventListener("click", () => {
+      draftAvatar = null;
+      renderContent();
     });
 
     body.querySelectorAll("[data-pick-tile]").forEach((btn) => {
@@ -1187,6 +1277,7 @@ function openIdentitySheet(isFirstRun = false) {
         const m = findMember(pickedId);
         pickedAccent = m?.accent || ACCENTS[0];
         draftName = m?.name === "You" ? "" : m?.name || "";
+        draftAvatar = m?.avatarDataUrl || null;
         renderContent();
       });
     });
@@ -1195,6 +1286,7 @@ function openIdentitySheet(isFirstRun = false) {
       isNewMode = true;
       pickedAccent = ACCENTS[members.length % ACCENTS.length];
       draftName = "";
+      draftAvatar = null;
       renderContent();
       setTimeout(() => document.getElementById("onboardNameInput")?.focus(), 40);
     });
@@ -1203,6 +1295,8 @@ function openIdentitySheet(isFirstRun = false) {
       dot.addEventListener("click", () => {
         pickedAccent = dot.dataset.onboardSwatch;
         body.querySelectorAll("[data-onboard-swatch]").forEach((d) => d.classList.toggle("is-active", d === dot));
+        const prev = body.querySelector("#onboardAvatarPreview");
+        if (prev) prev.style.background = pickedAccent;
       });
     });
 
@@ -1217,7 +1311,7 @@ function openIdentitySheet(isFirstRun = false) {
           }
           const res = await api("/api/members", {
             method: "POST",
-            body: JSON.stringify({ name: cleaned, accent: pickedAccent }),
+            body: JSON.stringify({ name: cleaned, accent: pickedAccent, avatarDataUrl: draftAvatar }),
           });
           appState.data = res.state;
           appState.meId = res.member.id;
@@ -1233,10 +1327,14 @@ function openIdentitySheet(isFirstRun = false) {
 
         const target = findMember(pickedId);
         const finalName = cleaned || target?.name || "You";
-        if (finalName !== target?.name || pickedAccent.toLowerCase() !== target?.accent.toLowerCase()) {
+        const changed =
+          finalName !== target?.name ||
+          pickedAccent.toLowerCase() !== target?.accent.toLowerCase() ||
+          draftAvatar !== (target?.avatarDataUrl || null);
+        if (changed) {
           const res = await api(`/api/members/${encodeURIComponent(pickedId)}`, {
             method: "PATCH",
-            body: JSON.stringify({ name: finalName, accent: pickedAccent }),
+            body: JSON.stringify({ name: finalName, accent: pickedAccent, avatarDataUrl: draftAvatar }),
           });
           appState.data = res.state;
         }
@@ -1307,13 +1405,18 @@ function openCheerSheet(toMemberId) {
 
 function openSettingsSheet() {
   const ch = appState.data.challenge;
+  const sheets = appState.data.sheetsSync || {};
   const curTheme = document.documentElement.getAttribute("data-theme") || "light";
+  const todayIso = new Date().toISOString().slice(0, 10);
 
   const manageRows = appState.data.members
     .map(
       (m) => `
       <div class="crew-manage-row">
-        <span class="avatar-xs" style="background:${escapeHtml(m.accent)}">${escapeHtml(m.initials)}</span>
+        <label class="avatar-upload-btn" style="background:${escapeHtml(m.accent)}" title="Change ${escapeHtml(m.name)}'s photo">
+          ${renderAvatarInner(m)}
+          <input type="file" accept="image/*" class="hidden" data-member-photo="${escapeHtml(m.id)}" />
+        </label>
         <input type="text" class="field-input" value="${escapeHtml(m.name)}" data-rename-input="${escapeHtml(m.id)}" maxlength="32" />
         <button type="button" class="soft-btn" data-save-member="${escapeHtml(m.id)}">Save</button>
         ${
@@ -1326,9 +1429,24 @@ function openSettingsSheet() {
     )
     .join("");
 
+  const syncStatusClass =
+    sheets.lastSyncStatus === "ok"
+      ? "is-ok"
+      : sheets.lastSyncStatus === "error"
+      ? "is-error"
+      : "";
+  const syncStatusText =
+    sheets.lastSyncStatus === "ok" && sheets.lastSyncedAt
+      ? `Last synced Day ${sheets.lastSyncedDay} · ${relativeTime(sheets.lastSyncedAt)}`
+      : sheets.lastSyncStatus === "error" && sheets.lastSyncError
+      ? `Last error: ${sheets.lastSyncError}`
+      : sheets.webhookUrl
+      ? "Ready to sync — tap Sync Now to test."
+      : "Not connected yet — add your Apps Script URL below.";
+
   openSheet(
     "Settings",
-    "Appearance, crew management, phone install, and backups.",
+    "Schedule, Google Sheets sync, crew, and appearance.",
     `
       <div class="settings-section">
         <h3>Appearance</h3>
@@ -1339,22 +1457,96 @@ function openSettingsSheet() {
       </div>
 
       <div class="settings-section">
-        <h3>Challenge details</h3>
+        <h3>Challenge Schedule</h3>
         <div class="field-group">
           <label class="field-label" for="chTitleInput">Title</label>
           <input type="text" class="field-input" id="chTitleInput" value="${escapeHtml(ch.title)}" maxlength="48" />
         </div>
-        <div class="inline-row">
-          <div class="field-group" style="flex:1;">
-            <label class="field-label" for="chStartInput">Start date</label>
-            <input type="date" class="field-input tabular" id="chStartInput" value="${escapeHtml(ch.startDate)}" />
+        <div class="field-group">
+          <label class="field-label" for="chStartInput">When does 75 Soft start?</label>
+          <input type="date" class="field-input tabular" id="chStartInput" value="${escapeHtml(ch.startDate)}" />
+          <div class="chip-row" style="margin-top:2px;">
+            <button type="button" class="chip-btn" data-start-preset="2026-12-28">Dec 28</button>
+            <button type="button" class="chip-btn" data-start-preset="2027-01-01">Jan 1</button>
+            <button type="button" class="chip-btn" data-start-preset="${todayIso}">Today</button>
           </div>
-          <div class="field-group" style="width:110px;">
-            <label class="field-label" for="chActiveDayInput">Active day</label>
-            <input type="number" class="field-input tabular" id="chActiveDayInput" min="1" max="75" value="${ch.activeDay}" />
+          <div class="schedule-preview tabular" id="schedulePreview">
+            ${escapeHtml(formatFullRange(ch.startDate))}
+            <span>75 consecutive days · starts ${escapeHtml(formatDayDate(ch.startDate, 1))}</span>
           </div>
         </div>
-        <button type="button" class="primary-btn is-full" id="saveChallengeBtn">Save Challenge</button>
+        <div class="toggle-line">
+          <span>Auto-sync day to calendar</span>
+          <button
+            type="button"
+            class="ios-switch ${ch.autoSyncDay !== false ? "is-on" : ""}"
+            id="autoSyncDaySwitch"
+            role="switch"
+            aria-checked="${ch.autoSyncDay !== false}"
+            style="${ch.autoSyncDay !== false ? "--accent-amber: var(--accent-azure);" : ""}"
+          ><span class="switch-track"></span></button>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="chActiveDayInput">Current active day (1–75)</label>
+          <input type="number" class="field-input tabular" id="chActiveDayInput" min="1" max="75" value="${ch.activeDay}" />
+        </div>
+        <button type="button" class="primary-btn is-full" id="saveChallengeBtn">Save Schedule</button>
+      </div>
+
+      <div class="settings-section">
+        <h3>Google Sheets Sync</h3>
+        <div class="field-group">
+          <label class="field-label" for="sheetsUrlInput">Apps Script Web App URL</label>
+          <input
+            type="url"
+            class="field-input"
+            id="sheetsUrlInput"
+            placeholder="https://script.google.com/macros/s/.../exec"
+            value="${escapeHtml(sheets.webhookUrl || "")}"
+          />
+        </div>
+        <div class="inline-row">
+          <div class="field-group" style="flex:1;">
+            <label class="field-label" for="sheetsSecretInput">Shared secret (optional)</label>
+            <input
+              type="password"
+              class="field-input"
+              id="sheetsSecretInput"
+              placeholder="${sheets.hasSecret ? "Saved" : "Optional secret"}"
+            />
+          </div>
+          <div class="field-group" style="width:116px;">
+            <label class="field-label" for="sheetsTimeInput">End of day</label>
+            <input type="time" class="field-input tabular" id="sheetsTimeInput" value="${escapeHtml(sheets.endOfDayTime || "23:55")}" />
+          </div>
+        </div>
+        <div class="toggle-line">
+          <span>Auto-sync at end of day</span>
+          <button
+            type="button"
+            class="ios-switch ${sheets.autoSyncEnabled ? "is-on" : ""}"
+            id="sheetsAutoSwitch"
+            role="switch"
+            aria-checked="${Boolean(sheets.autoSyncEnabled)}"
+            style="${sheets.autoSyncEnabled ? "--accent-amber: var(--accent-emerald);" : ""}"
+          ><span class="switch-track"></span></button>
+        </div>
+        <div class="sync-status ${syncStatusClass}">${escapeHtml(syncStatusText)}</div>
+        <div class="backup-grid">
+          <button type="button" class="crew-action-btn" id="saveSheetsBtn">Save Config</button>
+          <button type="button" class="crew-action-btn is-primary" id="syncSheetsNowBtn">Sync Day ${appState.selectedDay}</button>
+        </div>
+        <a href="/api/export.csv" class="crew-action-btn" style="text-decoration:none;width:100%;">Download CSV</a>
+
+        <details class="connect-details">
+          <summary>How to connect (2 min)</summary>
+          <ol>
+            <li>Create a new Google Sheet and open <strong>Extensions → Apps Script</strong>.</li>
+            <li>Paste the script below and click <strong>Deploy → New deployment → Web app</strong> (Execute as <em>Me</em>, Access <em>Anyone</em>).</li>
+            <li>Copy the <code>/exec</code> URL, paste it above, save, and tap <strong>Sync Day</strong>.</li>
+          </ol>
+          <button type="button" class="soft-btn" id="copyAppsScriptBtn">Copy Apps Script</button>
+        </details>
       </div>
 
       <div class="settings-section">
@@ -1390,6 +1582,41 @@ function openSettingsSheet() {
   );
 
   const body = document.getElementById("sheetBody");
+  let autoSyncDay = ch.autoSyncDay !== false;
+  let sheetsAutoEnabled = Boolean(sheets.autoSyncEnabled);
+
+  const startInput = body.querySelector("#chStartInput");
+  const previewEl = body.querySelector("#schedulePreview");
+  const updatePreview = () => {
+    if (!startInput?.value || !previewEl) return;
+    previewEl.innerHTML = `${escapeHtml(formatFullRange(startInput.value))}<span>75 consecutive days · starts ${escapeHtml(formatDayDate(startInput.value, 1))}</span>`;
+  };
+  startInput?.addEventListener("input", updatePreview);
+
+  body.querySelectorAll("[data-start-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (startInput) {
+        startInput.value = btn.dataset.startPreset;
+        updatePreview();
+      }
+    });
+  });
+
+  body.querySelector("#autoSyncDaySwitch")?.addEventListener("click", (e) => {
+    autoSyncDay = !autoSyncDay;
+    const sw = e.currentTarget;
+    sw.classList.toggle("is-on", autoSyncDay);
+    sw.setAttribute("aria-checked", String(autoSyncDay));
+    sw.style.setProperty("--accent-amber", autoSyncDay ? "var(--accent-azure)" : "");
+  });
+
+  body.querySelector("#sheetsAutoSwitch")?.addEventListener("click", (e) => {
+    sheetsAutoEnabled = !sheetsAutoEnabled;
+    const sw = e.currentTarget;
+    sw.classList.toggle("is-on", sheetsAutoEnabled);
+    sw.setAttribute("aria-checked", String(sheetsAutoEnabled));
+    sw.style.setProperty("--accent-amber", sheetsAutoEnabled ? "var(--accent-emerald)" : "");
+  });
 
   body.querySelectorAll("[data-set-theme]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1400,21 +1627,106 @@ function openSettingsSheet() {
 
   body.querySelector("#saveChallengeBtn")?.addEventListener("click", async () => {
     try {
+      const patch = {
+        title: body.querySelector("#chTitleInput").value.trim(),
+        startDate: body.querySelector("#chStartInput").value,
+        autoSyncDay,
+        activeDay: Number(body.querySelector("#chActiveDayInput").value),
+      };
       const res = await api("/api/challenge", {
         method: "PATCH",
-        body: JSON.stringify({
-          title: body.querySelector("#chTitleInput").value.trim(),
-          startDate: body.querySelector("#chStartInput").value,
-          activeDay: Number(body.querySelector("#chActiveDayInput").value),
-        }),
+        body: JSON.stringify(patch),
       });
       appState.data = res.state;
       appState.selectedDay = res.state.challenge.activeDay;
       renderAll();
-      showToast("Challenge updated");
+      openSettingsSheet();
+      showToast("Schedule saved");
     } catch (err) {
       showToast(err.message);
     }
+  });
+
+  body.querySelector("#saveSheetsBtn")?.addEventListener("click", async () => {
+    try {
+      const secretVal = body.querySelector("#sheetsSecretInput").value.trim();
+      const payload = {
+        webhookUrl: body.querySelector("#sheetsUrlInput").value.trim(),
+        endOfDayTime: body.querySelector("#sheetsTimeInput").value || "23:55",
+        autoSyncEnabled: sheetsAutoEnabled,
+      };
+      if (secretVal) payload.secret = secretVal;
+      const res = await api("/api/sheets/config", {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+      appState.data = res.state;
+      openSettingsSheet();
+      showToast("Sheets config saved");
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  body.querySelector("#syncSheetsNowBtn")?.addEventListener("click", async () => {
+    try {
+      const webhookUrl = body.querySelector("#sheetsUrlInput").value.trim();
+      const secretVal = body.querySelector("#sheetsSecretInput").value.trim();
+      if (webhookUrl !== (sheets.webhookUrl || "") || secretVal) {
+        const cfgPayload = {
+          webhookUrl,
+          endOfDayTime: body.querySelector("#sheetsTimeInput").value || "23:55",
+          autoSyncEnabled: sheetsAutoEnabled,
+        };
+        if (secretVal) cfgPayload.secret = secretVal;
+        const cfgRes = await api("/api/sheets/config", {
+          method: "PATCH",
+          body: JSON.stringify(cfgPayload),
+        });
+        appState.data = cfgRes.state;
+      }
+      const res = await api("/api/sheets/sync", {
+        method: "POST",
+        body: JSON.stringify({ day: appState.selectedDay }),
+      });
+      appState.data = res.state;
+      openSettingsSheet();
+      showToast(`Synced Day ${res.day} (${res.rowsSent} rows)`);
+    } catch (err) {
+      showToast(err.message);
+      loadState().catch(() => {});
+    }
+  });
+
+  body.querySelector("#copyAppsScriptBtn")?.addEventListener("click", async () => {
+    try {
+      const res = await api("/api/sheets/script");
+      await navigator.clipboard.writeText(res.script || "");
+      showToast("Apps Script copied");
+    } catch {
+      showToast("Open google-sheets/apps-script.gs to copy");
+    }
+  });
+
+  body.querySelectorAll("[data-member-photo]").forEach((input) => {
+    input.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      const id = input.dataset.memberPhoto;
+      if (!file) return;
+      try {
+        const dataUrl = await compressImageFileToDataUrl(file);
+        const res = await api(`/api/members/${encodeURIComponent(id)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ avatarDataUrl: dataUrl }),
+        });
+        appState.data = res.state;
+        renderAll();
+        openSettingsSheet();
+        showToast("Photo updated");
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
   });
 
   body.querySelectorAll("[data-save-member]").forEach((btn) => {

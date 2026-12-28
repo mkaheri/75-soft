@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   ChallengeStore,
+  computeCalendarDay,
   getWeekNumber,
   getWeekDayRange,
   getWeeklyCheatMeals,
@@ -12,6 +13,11 @@ import {
   getDayTickersCount,
   computeMemberStats,
 } from "../lib/store.mjs";
+import {
+  buildDailySheetRows,
+  buildCsvExport,
+  pushDayToGoogleSheet,
+} from "../lib/sheets.mjs";
 
 function makeTempStore() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "75-soft-test-"));
@@ -157,6 +163,91 @@ test("reset fresh clears entries and cheers while preserving custom member names
     assert.equal(state.members[0].name, "Mahir");
     assert.equal(Object.keys(state.entries).length, 0);
     assert.equal(state.cheers.length, 0);
+  } finally {
+    ctx.cleanup();
+  }
+});
+
+test("default startDate is 2026-12-28 and computeCalendarDay calculates Days 1, 2, and 75", () => {
+  const ctx = makeTempStore();
+  try {
+    const state = ctx.store.getStateWithStats();
+    assert.equal(state.challenge.startDate, "2026-12-28");
+    const d1 = computeCalendarDay("2026-12-28", new Date(2026, 11, 28, 9, 0));
+    assert.equal(d1.day, 1);
+    assert.equal(d1.endDate, "2027-03-12");
+    const d2 = computeCalendarDay("2026-12-28", new Date(2026, 11, 29, 9, 0));
+    assert.equal(d2.day, 2);
+    const d75 = computeCalendarDay("2026-12-28", new Date(2027, 2, 12, 9, 0));
+    assert.equal(d75.day, 75);
+    const before = computeCalendarDay("2026-12-28", new Date(2026, 11, 27, 23, 0));
+    assert.equal(before.isBeforeStart, true);
+    assert.equal(before.daysUntilStart, 1);
+  } finally {
+    ctx.cleanup();
+  }
+});
+
+test("avatarDataUrl persists across reload, clears with null, and rejects invalid URLs", () => {
+  const ctx = makeTempStore();
+  try {
+    const tinyPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    ctx.store.updateMember("m_1", { avatarDataUrl: tinyPng });
+    const reloaded = new ChallengeStore(ctx.filePath);
+    assert.equal(reloaded.getState().members[0].avatarDataUrl, tinyPng);
+
+    reloaded.updateMember("m_1", { avatarDataUrl: null });
+    assert.equal(reloaded.getState().members[0].avatarDataUrl, null);
+
+    assert.throws(
+      () => reloaded.updateMember("m_1", { avatarDataUrl: "javascript:alert(1)" }),
+      (err) => err.status === 400
+    );
+    assert.throws(
+      () => reloaded.updateMember("m_1", { avatarDataUrl: "https://example.com/pic.png" }),
+      (err) => err.status === 400
+    );
+  } finally {
+    ctx.cleanup();
+  }
+});
+
+test("Google Sheets rows, CSV export, config sanitization, and pushDayToGoogleSheet work", async () => {
+  const ctx = makeTempStore();
+  try {
+    const webhookUrl = "https://script.google.com/macros/s/test-id/exec";
+    ctx.store.updateSheetsConfig({
+      webhookUrl,
+      secret: "my-secret",
+      endOfDayTime: "23:50",
+      autoSyncEnabled: true,
+    });
+
+    const publicState = ctx.store.getStateWithStats();
+    assert.equal(publicState.sheetsSync.webhookUrl, webhookUrl);
+    assert.equal(publicState.sheetsSync.hasSecret, true);
+    assert.equal(publicState.sheetsSync.secret, undefined);
+
+    const rows = buildDailySheetRows(ctx.store.getState(), 8);
+    assert.equal(rows.length, 6);
+    assert.equal(rows[0].day, 8);
+    assert.equal(rows[0].date, "2027-01-04");
+
+    const csv = buildCsvExport(ctx.store.getState());
+    assert.ok(csv.startsWith("Date,Day,Week,Member ID,Name,"));
+    assert.ok(csv.includes("m_1"));
+
+    let sentBody = null;
+    const mockFetch = async (url, init) => {
+      assert.equal(url, webhookUrl);
+      sentBody = JSON.parse(init.body);
+      return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, inserted: 6 }) };
+    };
+    const res = await pushDayToGoogleSheet(ctx.store.getState(), 8, mockFetch);
+    assert.equal(res.ok, true);
+    assert.equal(res.rowsSent, 6);
+    assert.equal(sentBody.secret, "my-secret");
+    assert.equal(sentBody.rows.length, 6);
   } finally {
     ctx.cleanup();
   }

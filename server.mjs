@@ -2,10 +2,12 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ChallengeStore } from "./lib/store.mjs";
+import { ChallengeStore, computeCalendarDay } from "./lib/store.mjs";
+import { buildCsvExport, pushDayToGoogleSheet } from "./lib/sheets.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
+const APPS_SCRIPT_FILE = path.join(__dirname, "google-sheets", "apps-script.gs");
 const DATA_FILE = process.env.DATA_FILE
   ? path.resolve(process.env.DATA_FILE)
   : path.join(__dirname, "data", "store.json");
@@ -14,7 +16,7 @@ const PORT = Number(process.env.PORT || 3075);
 const HOST =
   process.env.HOST ||
   (process.env.K_SERVICE || process.env.NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1");
-const MAX_BODY_BYTES = 256 * 1024;
+const MAX_BODY_BYTES = 512 * 1024;
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -160,6 +162,61 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (pathname === "/api/sheets/config" && method === "PATCH") {
+      const body = await readJsonBody(req);
+      sendJson(res, 200, store.updateSheetsConfig(body));
+      return;
+    }
+
+    if (pathname === "/api/sheets/script" && method === "GET") {
+      const script = fs.existsSync(APPS_SCRIPT_FILE)
+        ? fs.readFileSync(APPS_SCRIPT_FILE, "utf8")
+        : "";
+      sendJson(res, 200, { script });
+      return;
+    }
+
+    if (pathname === "/api/sheets/sync" && method === "POST") {
+      const body = await readJsonBody(req);
+      const state = store.getState();
+      const targetDay =
+        body?.day !== undefined
+          ? Number(body.day)
+          : state.challenge.activeDay || computeCalendarDay(state.challenge.startDate).day;
+      try {
+        const result = await pushDayToGoogleSheet(state, targetDay);
+        const updated = store.recordSheetsSyncResult({
+          day: result.day,
+          status: "ok",
+          syncedAt: result.syncedAt,
+        });
+        sendJson(res, 200, { ...result, state: updated.state });
+      } catch (syncErr) {
+        const updated = store.recordSheetsSyncResult({
+          day: targetDay,
+          status: "error",
+          error: syncErr.message,
+        });
+        sendJson(res, Number(syncErr.status) || 502, {
+          error: syncErr.message,
+          state: updated.state,
+        });
+      }
+      return;
+    }
+
+    if (pathname === "/api/export.csv" && method === "GET") {
+      const csv = buildCsvExport(store.getState());
+      res.writeHead(200, {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="75-soft-log.csv"',
+        "Cache-Control": "no-store",
+        "Content-Length": Buffer.byteLength(csv),
+      });
+      res.end(csv);
+      return;
+    }
+
     if (pathname === "/api/reset" && method === "POST") {
       const body = await readJsonBody(req);
       const mode = body?.mode === "demo" ? "demo" : "fresh";
@@ -201,3 +258,34 @@ server.listen(PORT, HOST, () => {
   console.log(`75 Soft server listening at http://${HOST}:${PORT}`);
   console.log(`Memory store: ${DATA_FILE}`);
 });
+
+// Lightweight end-of-day scheduler for persistent Node deployments.
+// (On serverless Cloud Run, call POST /api/sheets/sync via Cloud Scheduler.)
+let eodRunning = false;
+setInterval(async () => {
+  if (eodRunning) return;
+  const state = store.getState();
+  const cfg = state.sheetsSync;
+  if (!cfg?.autoSyncEnabled || !cfg?.webhookUrl) return;
+  const cal = computeCalendarDay(state.challenge.startDate);
+  if (cal.isBeforeStart || cal.isAfterEnd) return;
+  if (cfg.lastSyncedDay === cal.day && cfg.lastSyncStatus === "ok") return;
+
+  const now = new Date();
+  const [targetH, targetM] = String(cfg.endOfDayTime || "23:55").split(":").map(Number);
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const targetMinutes = (targetH || 23) * 60 + (targetM || 55);
+  if (nowMinutes < targetMinutes) return;
+
+  eodRunning = true;
+  try {
+    const result = await pushDayToGoogleSheet(state, cal.day);
+    store.recordSheetsSyncResult({ day: result.day, status: "ok", syncedAt: result.syncedAt });
+    console.log(`EOD Google Sheets sync complete for Day ${result.day} (${result.rowsSent} rows)`);
+  } catch (err) {
+    store.recordSheetsSyncResult({ day: cal.day, status: "error", error: err.message });
+    console.error(`EOD Google Sheets sync failed for Day ${cal.day}:`, err.message);
+  } finally {
+    eodRunning = false;
+  }
+}, 60 * 1000).unref();

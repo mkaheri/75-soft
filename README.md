@@ -6,7 +6,7 @@ A personal mobile-first web app and installable Progressive Web App (PWA) for do
 
 Each participant tracks **5 daily habits** across 75 days:
 
-1. **45-Min Exercise** — move continuously for 45 minutes (optional quick tags like Walk, Run, Lift, Pilates, Cycle, Yoga)
+1. **45-Min Exercise** — move continuously for 45 minutes (optional quick tags: Walk, Run, Lift, Pilates, Cycle, Yoga, Tennis)
 2. **No Alcohol** — zero alcohol every day
 3. **Read 10 Pages** — any book counts, with a page stepper that auto-completes at 10+
 4. **Drink 3 L Water** — `+0.5 L` / `-0.5 L` / `3 L` controls with a rising liquid fill inside the card
@@ -18,9 +18,11 @@ Each participant tracks **5 daily habits** across 75 days:
 - **Daily Check-In (`Today`)** — Activity Ring (`0/5` → `5/5`), horizontal crew pulse strip, optimistic instant-tap tickers, day stepper, and an optional daily note
 - **75-Day Memory (`75 Days`)** — stacked per-week cards (Weeks 1–11) with summary stats (perfect days, streak, total water, pages read) and weekly cheat-meal pips
 - **Crew Accountability (`Crew`)** — full-width friend cards with named habit chips, quick cheers, and a recent activity feed
-- **First-Go Onboarding** — claim a profile or add yourself, pick a ring color, and rename inline in a single bottom sheet before entering the app
+- **First-Go Onboarding & Photos** — claim a profile or add yourself, upload a profile photo (auto-compressed & cropped), pick a ring color, and rename inline in one bottom sheet
+- **Customizable Schedule** — defaults to **Dec 28, 2026 → Mar 12, 2027**, configurable in Settings with live 75-day preview and calendar auto-sync
+- **Google Sheets Sync** — connects to a Google Sheet via the included Apps Script (`google-sheets/apps-script.gs`) for end-of-day automatic syncing, manual sync, or CSV export
 - **Installable Phone App (PWA)** — includes `manifest.webmanifest`, `icon.svg`, and a service worker (`sw.js`) so friends can add it directly to their iOS or Android Home Screen
-- **Backups & Reset** — export/import JSON backups, restore the sample preview week, or reset to Day 1 while keeping your crew names
+- **Backups & Reset** — export/import JSON or CSV backups, restore the sample preview week, or reset to Day 1 while keeping your crew names and photos
 
 ## Design & Product Assumptions
 
