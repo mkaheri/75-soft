@@ -1,0 +1,237 @@
+{
+  "entities": {
+    "Challenge": {
+      "title": "Challenge",
+      "description": "Global 75 Soft challenge configuration, active day, timezone, and Google Sheets sync settings.",
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "description": "Schema version."
+        },
+        "title": {
+          "type": "string",
+          "description": "Challenge display title.",
+          "maxLength": 48
+        },
+        "subtitle": {
+          "type": "string",
+          "description": "Challenge subtitle.",
+          "maxLength": 64
+        },
+        "startDate": {
+          "type": "string",
+          "description": "ISO date string (YYYY-MM-DD).",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "timeZone": {
+          "type": "string",
+          "description": "IANA timezone name (default America/Chicago)."
+        },
+        "totalDays": {
+          "type": "integer",
+          "description": "Total duration of the challenge (75)."
+        },
+        "activeDay": {
+          "type": "integer",
+          "description": "Current active challenge day (1-75)."
+        },
+        "autoSyncDay": {
+          "type": "boolean",
+          "description": "Whether activeDay tracks calendar days automatically."
+        },
+        "weeklyCheatMealLimit": {
+          "type": "integer",
+          "description": "Allowed cheat meals per 7-day challenge week."
+        },
+        "sheetsSync": {
+          "type": "object",
+          "description": "Google Sheets Apps Script webhook configuration and last sync status.",
+          "properties": {
+            "webhookUrl": { "type": "string" },
+            "secret": { "type": "string", "maxLength": 128 },
+            "spreadsheetUrl": { "type": "string" },
+            "endOfDayTime": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+            "autoSyncEnabled": { "type": "boolean" },
+            "lastSyncedDay": { "type": ["integer", "null"] },
+            "lastSyncedAt": { "type": ["string", "null"] },
+            "lastSyncStatus": { "type": ["string", "null"] },
+            "lastSyncError": { "type": ["string", "null"], "maxLength": 240 }
+          }
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp of last update."
+        }
+      },
+      "required": ["version", "title", "startDate", "timeZone", "totalDays", "activeDay", "autoSyncDay", "weeklyCheatMealLimit"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Crew participant profile in the 75 Soft challenge.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique member identifier.",
+          "maxLength": 64
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name.",
+          "maxLength": 32
+        },
+        "initials": {
+          "type": "string",
+          "description": "Up to 2-character avatar initials.",
+          "maxLength": 4
+        },
+        "accent": {
+          "type": "string",
+          "description": "Hex ring accent color.",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "isHost": {
+          "type": "boolean",
+          "description": "Whether the member is the host profile."
+        },
+        "avatarDataUrl": {
+          "type": ["string", "null"],
+          "description": "Optional base64 JPEG/PNG/WebP profile photo data URL (max 140000 chars).",
+          "maxLength": 140000
+        },
+        "currentBook": {
+          "type": "string",
+          "description": "Optional book currently being read.",
+          "maxLength": 80
+        },
+        "order": {
+          "type": "integer",
+          "description": "Display order index."
+        }
+      },
+      "required": ["id", "name", "initials", "accent", "isHost", "order"]
+    },
+    "Entry": {
+      "title": "Entry",
+      "description": "Single member check-in record for one challenge day (1-75).",
+      "type": "object",
+      "properties": {
+        "memberId": {
+          "type": "string",
+          "description": "Member identifier.",
+          "maxLength": 64
+        },
+        "day": {
+          "type": "integer",
+          "description": "Challenge day number (1-75)."
+        },
+        "workout": {
+          "type": "boolean",
+          "description": "Whether the 45-minute workout rule is complete."
+        },
+        "workoutNote": {
+          "type": "string",
+          "description": "Optional workout type label.",
+          "maxLength": 60
+        },
+        "noAlcohol": {
+          "type": "boolean",
+          "description": "Whether the zero-alcohol rule is complete."
+        },
+        "pagesRead": {
+          "type": "integer",
+          "description": "Pages read (0-500)."
+        },
+        "readDone": {
+          "type": "boolean",
+          "description": "Whether the 10-page reading rule is complete."
+        },
+        "waterLiters": {
+          "type": "number",
+          "description": "Water consumed in liters (0-6)."
+        },
+        "waterDone": {
+          "type": "boolean",
+          "description": "Whether the 3 L water rule is complete."
+        },
+        "mindfulEating": {
+          "type": "boolean",
+          "description": "Whether mindful eating is confirmed."
+        },
+        "cheatMealUsed": {
+          "type": "boolean",
+          "description": "Whether a cheat meal was logged on this day."
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional daily reflection note.",
+          "maxLength": 280
+        },
+        "updatedAt": {
+          "type": ["string", "null"],
+          "description": "ISO timestamp of last update."
+        }
+      },
+      "required": ["memberId", "day", "workout", "noAlcohol", "pagesRead", "readDone", "waterLiters", "waterDone", "mindfulEating", "cheatMealUsed"]
+    },
+    "Cheer": {
+      "title": "Cheer",
+      "description": "Encouragement message sent between crew members.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique cheer identifier.",
+          "maxLength": 64
+        },
+        "fromMemberId": {
+          "type": "string",
+          "description": "Sender member identifier.",
+          "maxLength": 64
+        },
+        "toMemberId": {
+          "type": "string",
+          "description": "Recipient member identifier.",
+          "maxLength": 64
+        },
+        "day": {
+          "type": "integer",
+          "description": "Challenge day number (1-75)."
+        },
+        "message": {
+          "type": "string",
+          "description": "Cheer message text.",
+          "maxLength": 140
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO timestamp when sent."
+        },
+        "seq": {
+          "type": "integer",
+          "description": "Monotonic sequence number for newest-first ordering."
+        }
+      },
+      "required": ["id", "fromMemberId", "toMemberId", "day", "message", "createdAt", "seq"]
+    }
+  },
+  "firestore": {
+    "/challenges/{challengeId}": {
+      "schema": "Challenge",
+      "description": "Challenge settings and Google Sheets sync configuration document (default)."
+    },
+    "/members/{memberId}": {
+      "schema": "Member",
+      "description": "Crew member profiles including optional profile photo and current book."
+    },
+    "/entries/{entryId}": {
+      "schema": "Entry",
+      "description": "Daily habit check-ins keyed by {memberId}:{day}."
+    },
+    "/cheers/{cheerId}": {
+      "schema": "Cheer",
+      "description": "Crew cheer feed capped at 100 latest records."
+    }
+  }
+}
