@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#eef2f7" id="themeColorMeta" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="75 Soft" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/icon.svg" />
+    <title>75 Soft</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="ambient-bg" aria-hidden="true">
+      <div class="orb orb-1"></div>
+      <div class="orb orb-2"></div>
+      <div class="orb orb-3"></div>
+    </div>
+
+    <div class="app-shell">
+      <header class="top-bar">
+        <button type="button" class="identity-pill glass-control" id="identityBtn" aria-label="Switch or rename your profile">
+          <span class="avatar-sm" id="meAvatar">Y</span>
+          <span class="identity-meta">
+            <span class="identity-name" id="meName">You</span>
+          </span>
+          <svg class="icon-16 chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M6.5 9.5l5.5 5.5 5.5-5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+
+        <div class="save-badge" id="saveBadge" aria-live="polite">
+          <span class="save-dot"></span>
+          <span id="saveBadgeText">Saved</span>
+        </div>
+
+        <button type="button" class="icon-btn glass-control" id="settingsBtn" aria-label="Challenge settings">
+          <svg class="icon-20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.85" />
+            <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33h.01a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51h.01a1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.01a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+          </svg>
+        </button>
+      </header>
+
+      <main class="main-content" id="mainContent">
+        <section class="view is-active" id="view-today" aria-label="Today's check-in"></section>
+        <section class="view" id="view-calendar" aria-label="75-day memory grid"></section>
+        <section class="view" id="view-crew" aria-label="Crew accountability"></section>
+      </main>
+    </div>
+
+    <!-- Top Dynamic-Island-style floating toast -->
+    <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+    <!-- Always-present iOS 26 Floating Liquid Glass Tab Bar -->
+    <nav class="tab-bar glass-pill" aria-label="Primary navigation">
+      <div class="tab-thumb" id="tabThumb" aria-hidden="true"></div>
+      <button type="button" class="tab-btn is-active" data-view="today">
+        <svg class="icon-20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.85" />
+          <path d="M8.4 12.3l2.4 2.4 4.8-5.1" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span>Today</span>
+      </button>
+      <button type="button" class="tab-btn" data-view="calendar">
+        <svg class="icon-20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="3.5" y="5" width="17" height="15.5" rx="3.2" stroke="currentColor" stroke-width="1.85" />
+          <path d="M3.5 9.8h17M8.5 3.2v3.6M15.5 3.2v3.6" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" />
+        </svg>
+        <span>75 Days</span>
+      </button>
+      <button type="button" class="tab-btn" data-view="crew">
+        <svg class="icon-20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="9.2" cy="8.6" r="3.2" stroke="currentColor" stroke-width="1.85" />
+          <path d="M3.8 18.8c0-2.8 2.4-4.7 5.4-4.7s5.4 1.9 5.4 4.7" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" />
+          <circle cx="16.6" cy="9.6" r="2.4" stroke="currentColor" stroke-width="1.85" />
+          <path d="M16.2 14.5c2.4 0 4.2 1.4 4.2 3.8" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" />
+        </svg>
+        <span>Crew</span>
+      </button>
+    </nav>
+
+    <!-- Reusable Liquid Glass Bottom Sheet -->
+    <div class="sheet-backdrop hidden" id="sheetBackdrop" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+      <div class="sheet-panel" id="sheetPanel">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="sheet-header">
+          <div class="sheet-heading">
+            <h2 class="sheet-title" id="sheetTitle">Sheet</h2>
+            <p class="sheet-subtitle" id="sheetSubtitle"></p>
+          </div>
+          <button type="button" class="icon-btn glass-control" id="sheetCloseBtn" aria-label="Close">
+            <svg class="icon-20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+        <div class="sheet-body" id="sheetBody"></div>
+      </div>
+    </div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

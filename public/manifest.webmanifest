@@ -1,0 +1,19 @@
+{
+  "name": "75 Soft — Crew Challenge",
+  "short_name": "75 Soft",
+  "description": "Mobile-first Liquid Glass 75 Soft daily tracker with shared crew memory.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#eef2f7",
+  "background_color": "#eef2f7",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,1538 @@
+/* ============================================================
+   75 Soft — Mobile-First Liquid Glass PWA Client
+   ============================================================ */
+
+const ACCENTS = [
+  "#007AFF",
+  "#FF3B30",
+  "#34C759",
+  "#FF9500",
+  "#5856D6",
+  "#AF52DE",
+  "#00A3A3",
+  "#FF2D55",
+];
+
+const WORKOUT_TAGS = ["Walk", "Run", "Lift", "Pilates", "Cycle", "Yoga"];
+
+const CHEER_PRESETS = [
+  "Crushing it today!",
+  "Close that ring!",
+  "Zero alcohol streak looks good.",
+  "See you at Day 75!",
+];
+
+const STORAGE_ME_KEY = "75soft_me";
+const STORAGE_THEME_KEY = "75soft_theme";
+
+// Standardized 24x24 viewBox, uniform 1.85px rounded stroke optics
+const ICONS = {
+  check: `<svg class="icon-20" viewBox="0 0 24 24" fill="none"><path d="M5 12.6l4.6 4.6L19 7.8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  flame: `<svg class="icon-16" viewBox="0 0 24 24" fill="none"><path d="M12.4 2.8c.4 3.4-1.6 5.2-2.7 6.8-.9 1.3-1.4 2.7-1.4 4.1 0 3.2 2.4 5.8 5.2 5.8 3.2 0 5.5-2.6 5.5-6.1 0-3.3-1.9-5.9-3.6-7.6.1 1.6-.6 2.8-1.5 3.4.2-2.4-.5-4.7-1.5-6.4z" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round"/></svg>`,
+  dumbbell: `<svg class="icon-22" viewBox="0 0 24 24" fill="none"><path d="M6.5 8.8v6.4M17.5 8.8v6.4M3.5 10.6v2.8M20.5 10.6v2.8M6.5 12h11" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"/></svg>`,
+  noAlcohol: `<svg class="icon-22" viewBox="0 0 24 24" fill="none"><path d="M7.5 4h9l-.8 5.2a3.7 3.7 0 01-3.7 3.2 3.7 3.7 0 01-3.7-3.2L7.5 4zM12 12.4V20M8.5 20h7" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.5 4.5l15 15" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"/></svg>`,
+  book: `<svg class="icon-22" viewBox="0 0 24 24" fill="none"><path d="M4.5 5.5A2.5 2.5 0 017 3h5v17H7a2.5 2.5 0 00-2.5 2.5V5.5zM19.5 5.5A2.5 2.5 0 0017 3h-5v17h5a2.5 2.5 0 012.5 2.5V5.5z" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round"/></svg>`,
+  droplet: `<svg class="icon-22" viewBox="0 0 24 24" fill="none"><path d="M12 3.2s6.5 6.8 6.5 11.4a6.5 6.5 0 11-13 0C5.5 10 12 3.2 12 3.2z" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round"/></svg>`,
+  leaf: `<svg class="icon-22" viewBox="0 0 24 24" fill="none"><path d="M19.5 4.5C12 4.5 5.5 8.5 5.5 16c0 1.4.3 2.5.8 3.5C14 19.5 19.5 14 19.5 4.5z" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round"/><path d="M6.2 18.8L13.5 11.5" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"/></svg>`,
+  cheat: `<svg class="icon-16" viewBox="0 0 24 24" fill="none"><path d="M4 13a8 8 0 0116 0H4zM3.5 16.5h17M6 19.5h12" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  lock: `<svg class="icon-16" viewBox="0 0 24 24" fill="none"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5" stroke="currentColor" stroke-width="1.85"/><path d="M8 10.5V8a4 4 0 018 0v2.5" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"/></svg>`,
+  note: `<svg class="icon-20" viewBox="0 0 24 24" fill="none"><path d="M4.5 19.5l3.6-.8L18.7 8.1a2 2 0 000-2.8l-.2-.2a2 2 0 00-2.8 0L5.1 15.7l-.6 3.8z" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round"/></svg>`,
+  chevronLeft: `<svg class="icon-16" viewBox="0 0 24 24" fill="none"><path d="M14.5 6.5L9 12l5.5 5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  chevronRight: `<svg class="icon-16" viewBox="0 0 24 24" fill="none"><path d="M9.5 6.5L15 12l-5.5 5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  plus: `<svg class="icon-16" viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
+  spark: `<svg class="icon-16" viewBox="0 0 24 24" fill="none"><path d="M12 3.5l2.2 5.3L19.5 11l-5.3 2.2L12 18.5l-2.2-5.3L4.5 11l5.3-2.2L12 3.5z" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round"/></svg>`,
+  eye: `<svg class="icon-16" viewBox="0 0 24 24" fill="none"><path d="M2.8 12S6.5 6 12 6s9.2 6 9.2 6-3.7 6-9.2 6-9.2-6-9.2-6z" stroke="currentColor" stroke-width="1.85"/><circle cx="12" cy="12" r="2.6" stroke="currentColor" stroke-width="1.85"/></svg>`,
+};
+
+const appState = {
+  data: null,
+  view: "today",
+  meId: localStorage.getItem(STORAGE_ME_KEY) || null,
+  selectedMemberId: null,
+  calendarMemberId: null,
+  selectedDay: null,
+  allowEditOther: false,
+  saveTimer: null,
+  toastTimer: null,
+};
+
+/* ============================================================
+   Utilities
+   ============================================================ */
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function getWeekNumber(day) {
+  return Math.floor((Math.max(1, Math.min(75, day)) - 1) / 7) + 1;
+}
+
+function getWeekDayRange(week) {
+  return {
+    start: (week - 1) * 7 + 1,
+    end: Math.min(week * 7, 75),
+  };
+}
+
+function getEntry(memberId, day) {
+  const raw = appState.data?.entries?.[`${memberId}:${day}`];
+  return {
+    workout: false,
+    workoutNote: "",
+    noAlcohol: false,
+    pagesRead: 0,
+    readDone: false,
+    waterLiters: 0,
+    waterDone: false,
+    mindfulEating: false,
+    cheatMealUsed: false,
+    note: "",
+    updatedAt: null,
+    ...(raw || {}),
+  };
+}
+
+function getWeeklyCheatCount(memberId, week) {
+  const { start, end } = getWeekDayRange(week);
+  let count = 0;
+  for (let d = start; d <= end; d += 1) {
+    if (getEntry(memberId, d).cheatMealUsed) count += 1;
+  }
+  return count;
+}
+
+function getDayTickersCount(entry, weekCheats, limit = 2) {
+  let c = 0;
+  if (entry.workout) c += 1;
+  if (entry.noAlcohol) c += 1;
+  if (entry.readDone || Number(entry.pagesRead) >= 10) c += 1;
+  if (entry.waterDone || Number(entry.waterLiters) >= 3) c += 1;
+  if (entry.mindfulEating && !(entry.cheatMealUsed && weekCheats > limit)) c += 1;
+  return c;
+}
+
+function isDayComplete(entry, weekCheats, limit = 2) {
+  const readOk = Boolean(entry.readDone || Number(entry.pagesRead) >= 10);
+  const waterOk = Boolean(entry.waterDone || Number(entry.waterLiters) >= 3);
+  const cheatOk = !(entry.cheatMealUsed && weekCheats > limit);
+  return Boolean(entry.workout && entry.noAlcohol && readOk && waterOk && entry.mindfulEating && cheatOk);
+}
+
+function computeStatsForMember(memberId, upToDay) {
+  const totalDays = appState.data.challenge.totalDays || 75;
+  const limit = appState.data.challenge.weeklyCheatMealLimit ?? 2;
+  const day = Math.max(1, Math.min(totalDays, upToDay));
+  const week = getWeekNumber(day);
+  const weekCheats = getWeeklyCheatCount(memberId, week);
+  const todayEntry = getEntry(memberId, day);
+
+  let perfectDays = 0;
+  let totalPages = 0;
+  let totalWater = 0;
+  let longestStreak = 0;
+  let run = 0;
+
+  const cache = new Map();
+  const cheatsFor = (d) => {
+    const w = getWeekNumber(d);
+    if (!cache.has(w)) cache.set(w, getWeeklyCheatCount(memberId, w));
+    return cache.get(w);
+  };
+
+  for (let d = 1; d <= totalDays; d += 1) {
+    const e = getEntry(memberId, d);
+    if (isDayComplete(e, cheatsFor(d), limit)) {
+      perfectDays += 1;
+      run += 1;
+      if (run > longestStreak) longestStreak = run;
+    } else {
+      run = 0;
+    }
+    totalPages += Number(e.pagesRead) || 0;
+    totalWater += Number(e.waterLiters) || 0;
+  }
+
+  let currentStreak = 0;
+  const todayComplete = isDayComplete(todayEntry, weekCheats, limit);
+  let cursor = todayComplete ? day : day - 1;
+  while (cursor >= 1) {
+    if (isDayComplete(getEntry(memberId, cursor), cheatsFor(cursor), limit)) {
+      currentStreak += 1;
+      cursor -= 1;
+    } else {
+      break;
+    }
+  }
+
+  return {
+    day,
+    week,
+    weekCheats,
+    weekCheatsLeft: Math.max(0, limit - weekCheats),
+    cheatExceeded: weekCheats > limit,
+    completedCount: getDayTickersCount(todayEntry, weekCheats, limit),
+    isComplete: todayComplete,
+    perfectDays,
+    currentStreak,
+    longestStreak,
+    totalPages,
+    totalWater: Math.round(totalWater * 10) / 10,
+  };
+}
+
+function formatDayDate(startDateStr, day) {
+  const [y, m, d] = String(startDateStr || "2027-01-01").split("-").map(Number);
+  const dt = new Date(Date.UTC(y || 2027, (m || 1) - 1, (d || 1) + (day - 1)));
+  return dt.toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+function formatShortDate(startDateStr, day) {
+  const [y, m, d] = String(startDateStr || "2027-01-01").split("-").map(Number);
+  const dt = new Date(Date.UTC(y || 2027, (m || 1) - 1, (d || 1) + (day - 1)));
+  return dt.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+function relativeTime(iso) {
+  if (!iso) return "";
+  const diffMin = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (diffMin < 1) return "Just now";
+  if (diffMin < 60) return `${diffMin}m`;
+  const diffHr = Math.round(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h`;
+  return `${Math.round(diffHr / 24)}d`;
+}
+
+function findMember(id) {
+  return appState.data?.members?.find((m) => m.id === id) || null;
+}
+
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  clearTimeout(appState.toastTimer);
+  appState.toastTimer = setTimeout(() => el.classList.add("hidden"), 2200);
+}
+
+function setSaveStatus(mode, text) {
+  const badge = document.getElementById("saveBadge");
+  const label = document.getElementById("saveBadgeText");
+  badge.classList.remove("is-saving", "is-error", "is-visible");
+  label.textContent = text;
+  if (mode === "saving") badge.classList.add("is-saving", "is-visible");
+  if (mode === "error") badge.classList.add("is-error", "is-visible");
+  if (mode === "saved") {
+    badge.classList.add("is-visible");
+    clearTimeout(appState.saveTimer);
+    appState.saveTimer = setTimeout(() => badge.classList.remove("is-visible"), 1500);
+  }
+}
+
+/* ============================================================
+   API & Persistence
+   ============================================================ */
+
+async function api(url, options = {}) {
+  const res = await fetch(url, {
+    headers: { "Content-Type": "application/json" },
+    ...options,
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(body.error || `Request failed (${res.status})`);
+  }
+  return body;
+}
+
+async function loadState() {
+  const data = await api("/api/state");
+  appState.data = data;
+
+  const validMe = findMember(appState.meId);
+  if (!validMe) {
+    appState.meId = null;
+    localStorage.removeItem(STORAGE_ME_KEY);
+  }
+  const fallbackId = validMe ? validMe.id : data.members[0]?.id;
+  if (!findMember(appState.selectedMemberId)) appState.selectedMemberId = fallbackId;
+  if (!findMember(appState.calendarMemberId)) appState.calendarMemberId = fallbackId;
+  if (!appState.selectedDay) appState.selectedDay = data.challenge.activeDay;
+
+  renderAll();
+
+  if (!appState.meId) {
+    openIdentitySheet(true);
+  }
+}
+
+async function patchEntry(memberId, day, patch) {
+  setSaveStatus("saving", "Saving");
+  try {
+    const result = await api(`/api/entries/${encodeURIComponent(memberId)}/${day}`, {
+      method: "PUT",
+      body: JSON.stringify(patch),
+    });
+    appState.data = result.state;
+    setSaveStatus("saved", "Saved");
+    renderAll();
+  } catch (err) {
+    setSaveStatus("error", "Error");
+    showToast(err.message);
+  }
+}
+
+/* ============================================================
+   Theme & Tab Bar Helpers
+   ============================================================ */
+
+function applyTheme(theme) {
+  const resolved = theme === "dark" ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", resolved);
+  localStorage.setItem(STORAGE_THEME_KEY, resolved);
+  const meta = document.getElementById("themeColorMeta");
+  if (meta) meta.setAttribute("content", resolved === "dark" ? "#0b0e14" : "#eef2f7");
+}
+
+function positionTabThumb() {
+  const thumb = document.getElementById("tabThumb");
+  const views = ["today", "calendar", "crew"];
+  const idx = Math.max(0, views.indexOf(appState.view));
+  if (thumb) {
+    thumb.style.transform = `translateX(${idx * 100}%)`;
+  }
+}
+
+function setView(nextView) {
+  appState.view = nextView;
+  document.querySelectorAll(".view").forEach((el) => {
+    el.classList.toggle("is-active", el.id === `view-${nextView}`);
+  });
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.classList.toggle("is-active", btn.dataset.view === nextView);
+  });
+  positionTabThumb();
+  renderAll();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+/* ============================================================
+   Rendering — Header
+   ============================================================ */
+
+function renderHeader() {
+  const ch = appState.data.challenge;
+  document.title = `${ch.title} · Day ${appState.selectedDay}`;
+
+  const me = findMember(appState.meId) || appState.data.members[0];
+  if (me) {
+    const avatar = document.getElementById("meAvatar");
+    avatar.textContent = me.initials;
+    avatar.style.background = me.accent;
+    document.getElementById("meName").textContent = me.name;
+  }
+  positionTabThumb();
+}
+
+/* ============================================================
+   Rendering — TODAY VIEW
+   ============================================================ */
+
+function buildRingSvg(doneCount, totalCount = 5, radius = 39, size = 96, strokeWidth = 9.5) {
+  const circ = 2 * Math.PI * radius;
+  const ratio = Math.min(1, Math.max(0, doneCount / totalCount));
+  const offset = circ * (1 - ratio);
+  const strokeColor = doneCount >= totalCount ? "var(--accent-emerald)" : "var(--accent-azure)";
+  const cx = size / 2;
+  return `
+    <svg class="ring-svg" viewBox="0 0 ${size} ${size}" aria-hidden="true">
+      <circle class="ring-track" cx="${cx}" cy="${cx}" r="${radius}" style="stroke-width:${strokeWidth}" />
+      <circle
+        class="ring-progress"
+        cx="${cx}"
+        cy="${cx}"
+        r="${radius}"
+        stroke="${strokeColor}"
+        stroke-dasharray="${circ.toFixed(2)}"
+        stroke-dashoffset="${offset.toFixed(2)}"
+        style="stroke-width:${strokeWidth}"
+      />
+    </svg>
+  `;
+}
+
+function renderTodayView() {
+  const container = document.getElementById("view-today");
+  const member = findMember(appState.selectedMemberId) || appState.data.members[0];
+  const me = findMember(appState.meId);
+  const day = appState.selectedDay;
+  const ch = appState.data.challenge;
+  const limit = ch.weeklyCheatMealLimit ?? 2;
+  const entry = getEntry(member.id, day);
+  const stats = computeStatsForMember(member.id, day);
+
+  const isPeekingOther = Boolean(me && member.id !== me.id);
+  const isReadOnly = isPeekingOther && !appState.allowEditOther;
+  const readDone = Boolean(entry.readDone || Number(entry.pagesRead) >= 10);
+  const waterDone = Boolean(entry.waterDone || Number(entry.waterLiters) >= 3);
+  const waterPct = Math.min(100, Math.round((Number(entry.waterLiters) / 3) * 100));
+  const pagesPct = Math.min(100, Math.round((Number(entry.pagesRead) / 10) * 100));
+
+  const cheatPipsHtml = Array.from({ length: Math.max(limit, stats.weekCheats) })
+    .map((_, i) => {
+      const cls = i >= limit ? "is-over" : i < stats.weekCheats ? "is-used" : "";
+      return `<span class="cheat-pip ${cls}"></span>`;
+    })
+    .join("");
+
+  const pulseChipsHtml = appState.data.members
+    .map((m) => {
+      const mStats = computeStatsForMember(m.id, day);
+      const circ = 2 * Math.PI * 19;
+      const offset = circ * (1 - mStats.completedCount / 5);
+      const ringColor = mStats.isComplete ? "var(--accent-emerald)" : m.accent;
+      return `
+        <button
+          type="button"
+          class="pulse-chip ${m.id === member.id ? "is-selected" : ""}"
+          data-select-member="${escapeHtml(m.id)}"
+          aria-label="${escapeHtml(m.name)}: ${mStats.completedCount} of 5"
+        >
+          <span class="pulse-ring-avatar">
+            <svg viewBox="0 0 44 44" aria-hidden="true">
+              <circle cx="22" cy="22" r="19" fill="none" stroke="var(--border-hairline)" stroke-width="3" />
+              <circle
+                cx="22"
+                cy="22"
+                r="19"
+                fill="none"
+                stroke="${ringColor}"
+                stroke-width="3"
+                stroke-linecap="round"
+                stroke-dasharray="${circ.toFixed(2)}"
+                stroke-dashoffset="${offset.toFixed(2)}"
+              />
+            </svg>
+            <span class="pulse-avatar-core" style="background:${escapeHtml(m.accent)}">${escapeHtml(m.initials)}</span>
+          </span>
+          <span class="pulse-name">${escapeHtml(m.name)}</span>
+        </button>
+      `;
+    })
+    .join("");
+
+  const mindfulDone = Boolean(entry.mindfulEating && !(entry.cheatMealUsed && stats.cheatExceeded));
+  const disabledAttr = isReadOnly ? "disabled" : "";
+  const roClass = isReadOnly ? "is-readonly" : "";
+
+  container.innerHTML = `
+    ${
+      isPeekingOther
+        ? `
+      <div class="peek-banner">
+        <div class="peek-text">
+          ${isReadOnly ? ICONS.lock : ICONS.eye}
+          <span>${isReadOnly ? "Viewing" : "Editing"} <strong>${escapeHtml(member.name)}</strong></span>
+        </div>
+        <div class="peek-actions">
+          <button type="button" class="chip-btn" id="toggleEditOtherBtn" style="height:32px;font-size:12px;">
+            ${isReadOnly ? "Edit" : "Lock"}
+          </button>
+          <button type="button" class="soft-btn" id="returnToMeBtn" style="height:32px;font-size:12px;">
+            Back to ${escapeHtml(me.name)}
+          </button>
+        </div>
+      </div>
+    `
+        : ""
+    }
+
+    <div class="hero-card glass-card ${stats.isComplete ? "is-complete" : ""}">
+      <div class="hero-left">
+        <div class="hero-top-row">
+          <button type="button" class="step-circle" id="prevDayBtn" aria-label="Previous day" ${day <= 1 ? "disabled" : ""}>
+            ${ICONS.chevronLeft}
+          </button>
+          <button type="button" class="step-circle" id="nextDayBtn" aria-label="Next day" ${day >= ch.totalDays ? "disabled" : ""}>
+            ${ICONS.chevronRight}
+          </button>
+          ${
+            day !== ch.activeDay
+              ? `<button type="button" class="soft-btn" id="jumpTodayBtn" style="height:30px;font-size:12px;">Today</button>`
+              : `<span class="week-kicker tabular">Week ${stats.week} · of ${ch.totalDays}</span>`
+          }
+        </div>
+        <h1 class="hero-day tabular">Day ${day}</h1>
+        <div class="hero-date">${escapeHtml(formatDayDate(ch.startDate, day))}</div>
+        <div class="hero-pills">
+          <span class="metric-pill tabular ${stats.currentStreak > 0 ? "is-emerald" : ""}">
+            ${ICONS.flame}
+            <span>${stats.currentStreak}d streak</span>
+          </span>
+          <span class="metric-pill tabular ${
+            stats.cheatExceeded ? "is-danger" : stats.weekCheatsLeft === 0 ? "is-amber" : ""
+          }">
+            ${ICONS.cheat}
+            <span>${stats.weekCheats}/${limit} cheats</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="hero-ring">
+        ${buildRingSvg(stats.completedCount, 5, 39, 96, 9.5)}
+        <div class="ring-center">
+          <span class="ring-score tabular">${stats.completedCount}<span class="ring-denom">/5</span></span>
+          <span class="ring-label">${stats.isComplete ? "Done" : "Today"}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="pulse-strip" aria-label="Crew daily pulse">
+      ${pulseChipsHtml}
+    </div>
+
+    <div class="ticker-stack">
+      <!-- 1. 45-Min Exercise -->
+      <article class="ticker-card glass-card ${entry.workout ? "is-done" : ""} ${roClass}" style="--tile-accent: var(--accent-coral);">
+        <div class="ticker-top">
+          <div class="ticker-heading">
+            <div class="ticker-icon">${ICONS.dumbbell}</div>
+            <div>
+              <h2 class="ticker-title">45-Min Exercise</h2>
+              <p class="ticker-desc">${entry.workout ? (entry.workoutNote ? `${escapeHtml(entry.workoutNote)} logged` : "Done today") : "Move for 45 minutes"}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="check-toggle ${entry.workout ? "is-checked" : ""}"
+            data-toggle="workout"
+            aria-label="Toggle 45-minute exercise"
+            aria-pressed="${entry.workout}"
+            ${disabledAttr}
+          >${ICONS.check}</button>
+        </div>
+        <div class="chip-row">
+          ${WORKOUT_TAGS.map(
+            (tag) => `<button type="button" class="chip-btn ${entry.workoutNote === tag ? "is-active" : ""}" data-workout-tag="${tag}" ${disabledAttr}>${tag}</button>`
+          ).join("")}
+        </div>
+      </article>
+
+      <!-- 2. No Alcohol -->
+      <article class="ticker-card glass-card ${entry.noAlcohol ? "is-done" : ""} ${roClass}" style="--tile-accent: var(--accent-emerald);">
+        <div class="ticker-top">
+          <div class="ticker-heading">
+            <div class="ticker-icon">${ICONS.noAlcohol}</div>
+            <div>
+              <h2 class="ticker-title">No Alcohol</h2>
+              <p class="ticker-desc">${entry.noAlcohol ? "Alcohol-free today" : "Stay zero alcohol all day"}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="check-toggle ${entry.noAlcohol ? "is-checked" : ""}"
+            data-toggle="noAlcohol"
+            aria-label="Toggle no alcohol"
+            aria-pressed="${entry.noAlcohol}"
+            ${disabledAttr}
+          >${ICONS.check}</button>
+        </div>
+      </article>
+
+      <!-- 3. Read 10 Pages -->
+      <article class="ticker-card glass-card ${readDone ? "is-done" : ""} ${roClass}" style="--tile-accent: var(--accent-amber);">
+        <div class="ticker-top">
+          <div class="ticker-heading">
+            <div class="ticker-icon">${ICONS.book}</div>
+            <div>
+              <h2 class="ticker-title">Read 10 Pages</h2>
+              <p class="ticker-desc">Any book counts</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="check-toggle ${readDone ? "is-checked" : ""}"
+            data-toggle="readDone"
+            aria-label="Toggle 10 pages read"
+            aria-pressed="${readDone}"
+            ${disabledAttr}
+          >${ICONS.check}</button>
+        </div>
+        <div class="meter-row">
+          <div class="big-readout tabular">${Number(entry.pagesRead) || 0}<span>/ 10 pg</span></div>
+          <div class="ctrl-group">
+            <button type="button" class="ctrl-btn" data-pages-delta="-1" aria-label="Minus 1 page" ${disabledAttr}>−1</button>
+            <button type="button" class="ctrl-btn" data-pages-delta="1" aria-label="Plus 1 page" ${disabledAttr}>+1</button>
+            <button type="button" class="ctrl-btn" data-pages-delta="5" aria-label="Plus 5 pages" ${disabledAttr}>+5</button>
+            <button type="button" class="ctrl-btn is-accent" data-pages-set="10" ${disabledAttr}>10</button>
+          </div>
+        </div>
+        <div class="progress-track"><div class="progress-fill" style="width:${pagesPct}%"></div></div>
+      </article>
+
+      <!-- 4. Drink 3 L Water -->
+      <article class="ticker-card glass-card ${waterDone ? "is-done" : ""} ${roClass}" style="--tile-accent: var(--accent-azure);">
+        <div class="water-liquid" style="height:${waterPct}%;" aria-hidden="true"></div>
+        <div class="ticker-top">
+          <div class="ticker-heading">
+            <div class="ticker-icon">${ICONS.droplet}</div>
+            <div>
+              <h2 class="ticker-title">Drink 3 L Water</h2>
+              <p class="ticker-desc">Hydrate across the day</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="check-toggle ${waterDone ? "is-checked" : ""}"
+            data-toggle="waterDone"
+            aria-label="Toggle 3 liters of water"
+            aria-pressed="${waterDone}"
+            ${disabledAttr}
+          >${ICONS.check}</button>
+        </div>
+        <div class="meter-row">
+          <div class="big-readout tabular">${Number(entry.waterLiters || 0).toFixed(1)}<span>/ 3.0 L</span></div>
+          <div class="ctrl-group">
+            <button type="button" class="ctrl-btn" data-water-delta="-0.5" aria-label="Minus 0.5 liters" ${disabledAttr}>−0.5</button>
+            <button type="button" class="ctrl-btn is-accent" data-water-delta="0.5" aria-label="Plus 0.5 liters" ${disabledAttr}>+0.5 L</button>
+            <button type="button" class="ctrl-btn" data-water-set="3" ${disabledAttr}>3 L</button>
+          </div>
+        </div>
+        <div class="progress-track"><div class="progress-fill" style="width:${waterPct}%"></div></div>
+      </article>
+
+      <!-- 5. Mindful Eating (Single Clear Cheat-Meal Mental Model) -->
+      <article class="ticker-card glass-card ${mindfulDone ? "is-done" : ""} ${roClass}" style="--tile-accent: var(--accent-indigo);">
+        <div class="ticker-top">
+          <div class="ticker-heading">
+            <div class="ticker-icon">${ICONS.leaf}</div>
+            <div>
+              <h2 class="ticker-title">Mindful Eating</h2>
+              <p class="ticker-desc">${
+                entry.cheatMealUsed
+                  ? stats.cheatExceeded
+                    ? `Over Week ${stats.week} limit (${stats.weekCheats}/${limit})`
+                    : `Cheat meal within allowance (${stats.weekCheats}/${limit})`
+                  : mindfulDone
+                  ? "Ate mindfully today"
+                  : `Up to ${limit} cheat meals per week`
+              }</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="check-toggle ${entry.mindfulEating ? "is-checked" : ""}"
+            data-toggle="mindfulEating"
+            aria-label="Toggle mindful eating"
+            aria-pressed="${entry.mindfulEating}"
+            ${disabledAttr}
+          >${ICONS.check}</button>
+        </div>
+
+        <div class="cheat-box">
+          <div class="cheat-info">
+            <div class="cheat-title-line tabular">
+              <span>Used a cheat meal today?</span>
+            </div>
+            <span class="cheat-sub tabular">
+              Week ${stats.week} · <span class="cheat-pips">${cheatPipsHtml}</span> ${stats.weekCheats}/${limit} used
+            </span>
+          </div>
+          <button
+            type="button"
+            class="ios-switch ${entry.cheatMealUsed ? (stats.cheatExceeded ? "is-on is-over" : "is-on") : ""}"
+            id="cheatSwitch"
+            role="switch"
+            aria-label="Used a cheat meal today"
+            aria-checked="${entry.cheatMealUsed}"
+            ${disabledAttr}
+          >
+            <span class="switch-track" aria-hidden="true"></span>
+          </button>
+        </div>
+
+        ${
+          stats.cheatExceeded && entry.cheatMealUsed
+            ? `<div class="cheat-warning">${stats.weekCheats}/${limit} cheat meals used in Week ${stats.week} — this pauses today's Mindful Eating check.</div>`
+            : ""
+        }
+      </article>
+    </div>
+
+    <div class="note-card glass-card">
+      ${ICONS.note}
+      <input
+        type="text"
+        class="note-input"
+        id="dailyNoteInput"
+        maxlength="280"
+        placeholder="${isReadOnly ? `No note from ${escapeHtml(member.name)} yet` : `Add a note for Day ${day}...`}"
+        value="${escapeHtml(entry.note || "")}"
+        ${isReadOnly ? "readonly" : ""}
+      />
+    </div>
+  `;
+
+  // Bindings
+  container.querySelector("#returnToMeBtn")?.addEventListener("click", () => {
+    appState.selectedMemberId = appState.meId;
+    appState.allowEditOther = false;
+    renderAll();
+  });
+
+  container.querySelector("#toggleEditOtherBtn")?.addEventListener("click", () => {
+    appState.allowEditOther = !appState.allowEditOther;
+    renderTodayView();
+    showToast(appState.allowEditOther ? `Editing ${member.name}'s log` : `Locked ${member.name}'s log`);
+  });
+
+  container.querySelector("#prevDayBtn")?.addEventListener("click", () => {
+    if (appState.selectedDay > 1) {
+      appState.selectedDay -= 1;
+      renderAll();
+    }
+  });
+
+  container.querySelector("#nextDayBtn")?.addEventListener("click", () => {
+    if (appState.selectedDay < ch.totalDays) {
+      appState.selectedDay += 1;
+      renderAll();
+    }
+  });
+
+  container.querySelector("#jumpTodayBtn")?.addEventListener("click", () => {
+    appState.selectedDay = ch.activeDay;
+    renderAll();
+  });
+
+  container.querySelectorAll("[data-select-member]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nextId = btn.dataset.selectMember;
+      appState.selectedMemberId = nextId;
+      appState.allowEditOther = false;
+      renderAll();
+    });
+  });
+
+  if (isReadOnly) return;
+
+  container.querySelectorAll("[data-toggle]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const field = btn.dataset.toggle;
+      const cur = field === "readDone" ? readDone : field === "waterDone" ? waterDone : Boolean(entry[field]);
+      patchEntry(member.id, day, { [field]: !cur });
+    });
+  });
+
+  container.querySelectorAll("[data-workout-tag]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tag = btn.dataset.workoutTag;
+      patchEntry(member.id, day, {
+        workout: true,
+        workoutNote: entry.workoutNote === tag ? "" : tag,
+      });
+    });
+  });
+
+  container.querySelectorAll("[data-pages-delta]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const delta = Number(btn.dataset.pagesDelta);
+      const nextPages = Math.max(0, Math.min(500, (Number(entry.pagesRead) || 0) + delta));
+      patchEntry(member.id, day, { pagesRead: nextPages });
+    });
+  });
+
+  container.querySelectorAll("[data-pages-set]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      patchEntry(member.id, day, { pagesRead: Number(btn.dataset.pagesSet) });
+    });
+  });
+
+  container.querySelectorAll("[data-water-delta]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const delta = Number(btn.dataset.waterDelta);
+      const nextLiters = Math.max(0, Math.min(6, Math.round(((Number(entry.waterLiters) || 0) + delta) * 10) / 10));
+      patchEntry(member.id, day, { waterLiters: nextLiters });
+    });
+  });
+
+  container.querySelectorAll("[data-water-set]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      patchEntry(member.id, day, { waterLiters: Number(btn.dataset.waterSet) });
+    });
+  });
+
+  // Single clear mental model: turning Cheat Meal ON auto-marks Mindful Eating
+  // if within the weekly 2/week allowance (and flags over-budget otherwise).
+  container.querySelector("#cheatSwitch")?.addEventListener("click", () => {
+    const turningOn = !entry.cheatMealUsed;
+    const patch = { cheatMealUsed: turningOn };
+    if (turningOn && stats.weekCheats < limit) {
+      patch.mindfulEating = true;
+    }
+    patchEntry(member.id, day, patch);
+  });
+
+  const noteInput = container.querySelector("#dailyNoteInput");
+  if (noteInput) {
+    const commitNote = () => {
+      const val = noteInput.value.trim();
+      if (val !== (entry.note || "")) {
+        patchEntry(member.id, day, { note: val });
+      }
+    };
+    noteInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") noteInput.blur();
+    });
+    noteInput.addEventListener("blur", commitNote);
+  }
+}
+
+/* ============================================================
+   Rendering — 75 DAYS VIEW (Stacked Per-Week Mobile Cards)
+   ============================================================ */
+
+function renderCalendarView() {
+  const container = document.getElementById("view-calendar");
+  const member = findMember(appState.calendarMemberId) || appState.data.members[0];
+  const ch = appState.data.challenge;
+  const limit = ch.weeklyCheatMealLimit ?? 2;
+  const stats = computeStatsForMember(member.id, ch.activeDay);
+
+  const memberPills = appState.data.members
+    .map(
+      (m) => `
+      <button type="button" class="member-pill ${m.id === member.id ? "is-active" : ""}" data-cal-member="${escapeHtml(m.id)}">
+        <span class="avatar-xs" style="background:${escapeHtml(m.accent)}">${escapeHtml(m.initials)}</span>
+        <span>${escapeHtml(m.name)}</span>
+      </button>
+    `
+    )
+    .join("");
+
+  const weekCards = [];
+  for (let w = 1; w <= 11; w += 1) {
+    const { start, end } = getWeekDayRange(w);
+    const weekCheats = getWeeklyCheatCount(member.id, w);
+    const pips = Array.from({ length: Math.max(limit, weekCheats) })
+      .map((_, i) => `<span class="cheat-pip ${i >= limit ? "is-over" : i < weekCheats ? "is-used" : ""}"></span>`)
+      .join("");
+
+    const tiles = [];
+    for (let d = start; d <= end; d += 1) {
+      const e = getEntry(member.id, d);
+      const count = getDayTickersCount(e, weekCheats, limit);
+      const complete = isDayComplete(e, weekCheats, limit);
+      const overCheat = Boolean(e.cheatMealUsed && weekCheats > limit);
+      const stateClass = complete
+        ? "is-complete"
+        : overCheat
+        ? "is-over"
+        : count > 0
+        ? "is-partial"
+        : "";
+      const activeClass = d === appState.selectedDay ? "is-active" : "";
+      const dots = Array.from({ length: 5 })
+        .map((_, idx) => `<span class="tile-dot ${idx < count ? "is-on" : ""}"></span>`)
+        .join("");
+
+      tiles.push(`
+        <button type="button" class="day-tile tabular ${stateClass} ${activeClass}" data-open-day="${d}" aria-label="Day ${d}: ${count} of 5 complete">
+          ${e.cheatMealUsed ? `<span class="tile-cheat-mark"></span>` : ""}
+          <span>${d}</span>
+          <span class="tile-dots">${dots}</span>
+        </button>
+      `);
+    }
+
+    weekCards.push(`
+      <article class="week-card glass-card">
+        <div class="week-head">
+          <div>
+            <span class="week-title">Week ${w}</span>
+            <span class="week-range">${escapeHtml(formatShortDate(ch.startDate, start))} – ${escapeHtml(formatShortDate(ch.startDate, end))}</span>
+          </div>
+          <div class="week-cheat-badge tabular">
+            <span class="cheat-pips">${pips}</span>
+            <span>${weekCheats}/${limit}</span>
+          </div>
+        </div>
+        <div class="day-grid-7">${tiles.join("")}</div>
+      </article>
+    `);
+  }
+
+  container.innerHTML = `
+    <div class="page-header">
+      <h1 class="page-title">75 Days</h1>
+      <p class="page-sub">Tap any day to view or log ${escapeHtml(member.name)}'s progress</p>
+    </div>
+
+    <div class="member-scroller">${memberPills}</div>
+
+    <div class="stat-grid">
+      <div class="stat-card glass-card">
+        <div class="stat-label">Perfect Days</div>
+        <div class="stat-value tabular">${stats.perfectDays}<span> / 75</span></div>
+      </div>
+      <div class="stat-card glass-card">
+        <div class="stat-label">Current Streak</div>
+        <div class="stat-value tabular">${stats.currentStreak}<span> days</span></div>
+      </div>
+      <div class="stat-card glass-card">
+        <div class="stat-label">Total Water</div>
+        <div class="stat-value tabular">${stats.totalWater}<span> L</span></div>
+      </div>
+      <div class="stat-card glass-card">
+        <div class="stat-label">Pages Read</div>
+        <div class="stat-value tabular">${stats.totalPages}<span> pg</span></div>
+      </div>
+    </div>
+
+    <div class="legend-bar">
+      <span class="legend-item"><span class="legend-swatch complete"></span>5/5 Done</span>
+      <span class="legend-item"><span class="legend-swatch partial"></span>In progress</span>
+      <span class="legend-item"><span class="legend-swatch empty"></span>Open</span>
+      <span class="legend-item"><span class="cheat-pip is-used"></span>Cheat meal</span>
+    </div>
+
+    <div class="week-stack">${weekCards.join("")}</div>
+  `;
+
+  container.querySelectorAll("[data-cal-member]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      appState.calendarMemberId = btn.dataset.calMember;
+      renderCalendarView();
+    });
+  });
+
+  container.querySelectorAll("[data-open-day]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      appState.selectedMemberId = member.id;
+      appState.selectedDay = Number(btn.dataset.openDay);
+      appState.allowEditOther = false;
+      setView("today");
+    });
+  });
+}
+
+/* ============================================================
+   Rendering — CREW VIEW (Single-Column Mobile Stack)
+   ============================================================ */
+
+function renderCrewView() {
+  const container = document.getElementById("view-crew");
+  const day = appState.selectedDay;
+  const ch = appState.data.challenge;
+  const limit = ch.weeklyCheatMealLimit ?? 2;
+  const me = findMember(appState.meId);
+
+  const cards = appState.data.members
+    .map((m) => {
+      const e = getEntry(m.id, day);
+      const stats = computeStatsForMember(m.id, day);
+      const readOk = Boolean(e.readDone || Number(e.pagesRead) >= 10);
+      const waterOk = Boolean(e.waterDone || Number(e.waterLiters) >= 3);
+      const mindfulOk = Boolean(e.mindfulEating && !(e.cheatMealUsed && stats.cheatExceeded));
+      const isMe = me && me.id === m.id;
+
+      const chips = [
+        { label: "Exercise", on: e.workout, color: "var(--accent-coral)" },
+        { label: "No Alcohol", on: e.noAlcohol, color: "var(--accent-emerald)" },
+        { label: "10 Pages", on: readOk, color: "var(--accent-amber)" },
+        { label: "3 L Water", on: waterOk, color: "var(--accent-azure)" },
+        { label: "Mindful", on: mindfulOk, color: "var(--accent-indigo)" },
+      ];
+
+      return `
+        <article class="crew-card glass-card ${isMe ? "is-me" : ""}">
+          <div class="crew-head">
+            <div class="crew-identity">
+              <div class="avatar-md" style="background:${escapeHtml(m.accent)}">${escapeHtml(m.initials)}</div>
+              <div style="min-width:0;">
+                <div class="crew-name-row">
+                  <span class="crew-name">${escapeHtml(m.name)}</span>
+                  ${isMe ? `<span class="you-tag">You</span>` : ""}
+                </div>
+                <div class="crew-meta tabular">
+                  ${stats.currentStreak}d streak · ${stats.weekCheats}/${limit} cheats
+                </div>
+              </div>
+            </div>
+            <div class="crew-ring-mini">
+              ${buildRingSvg(stats.completedCount, 5, 19, 46, 4.5)}
+              <span class="tabular">${stats.completedCount}/5</span>
+            </div>
+          </div>
+
+          <div class="habit-chips">
+            ${chips
+              .map(
+                (c) => `<span class="habit-chip ${c.on ? "is-on" : ""}" style="--chip-color:${c.color}">${c.label}</span>`
+              )
+              .join("")}
+          </div>
+
+          ${e.note ? `<p class="crew-note">“${escapeHtml(e.note)}”</p>` : ""}
+
+          <div class="crew-actions">
+            <button type="button" class="crew-action-btn is-primary" data-inspect-member="${escapeHtml(m.id)}">
+              ${isMe ? "Open" : ICONS.eye}
+              <span>${isMe ? `Open Day ${day}` : `Peek Day ${day}`}</span>
+            </button>
+            <button type="button" class="crew-action-btn" data-cheer-member="${escapeHtml(m.id)}">
+              ${ICONS.spark}
+              <span>Cheer</span>
+            </button>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+
+  const cheers = (appState.data.cheers || []).slice(0, 8);
+  const activityHtml = cheers.length
+    ? cheers
+        .map((c) => {
+          const from = findMember(c.fromMemberId);
+          const to = findMember(c.toMemberId);
+          if (!from || !to) return "";
+          return `
+            <div class="activity-item">
+              <span class="avatar-xs" style="background:${escapeHtml(from.accent)};margin-top:2px;">${escapeHtml(from.initials)}</span>
+              <div class="activity-body">
+                <strong>${escapeHtml(from.name)}</strong> cheered <strong>${escapeHtml(to.name)}</strong>
+                <div style="color:var(--ink-2);margin-top:2px;">${escapeHtml(c.message)}</div>
+              </div>
+              <span class="activity-time tabular">${escapeHtml(relativeTime(c.createdAt))}</span>
+            </div>
+          `;
+        })
+        .join("")
+    : `<p class="page-sub">No cheers yet — send one to keep the momentum going.</p>`;
+
+  container.innerHTML = `
+    <div class="page-header-row">
+      <div>
+        <h1 class="page-title">Crew</h1>
+        <p class="page-sub tabular">${appState.data.members.length} members · Day ${day}</p>
+      </div>
+      <button type="button" class="soft-btn" id="addFriendBtn" style="height:40px;padding:0 14px;">
+        ${ICONS.plus}
+        <span>Add</span>
+      </button>
+    </div>
+
+    <div class="crew-list">${cards}</div>
+
+    <div class="activity-card glass-card">
+      <h2 class="activity-title">Recent Cheers</h2>
+      <div class="activity-list">${activityHtml}</div>
+    </div>
+  `;
+
+  container.querySelector("#addFriendBtn")?.addEventListener("click", () => {
+    openSettingsSheet();
+    setTimeout(() => document.getElementById("newMemberName")?.focus(), 120);
+  });
+
+  container.querySelectorAll("[data-inspect-member]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      appState.selectedMemberId = btn.dataset.inspectMember;
+      appState.allowEditOther = false;
+      setView("today");
+    });
+  });
+
+  container.querySelectorAll("[data-cheer-member]").forEach((btn) => {
+    btn.addEventListener("click", () => openCheerSheet(btn.dataset.cheerMember));
+  });
+}
+
+/* ============================================================
+   Sheets — First-Go Rename Onboarding, Cheer, Settings
+   ============================================================ */
+
+function openSheet(title, subtitle, bodyHtml) {
+  document.getElementById("sheetTitle").textContent = title;
+  document.getElementById("sheetSubtitle").textContent = subtitle || "";
+  document.getElementById("sheetBody").innerHTML = bodyHtml;
+  document.getElementById("sheetBackdrop").classList.remove("hidden");
+}
+
+function closeSheet() {
+  document.getElementById("sheetBackdrop").classList.add("hidden");
+}
+
+function openIdentitySheet(isFirstRun = false) {
+  const members = appState.data.members;
+  let pickedId = appState.meId || members[0]?.id;
+  let isNewMode = false;
+  let pickedAccent = findMember(pickedId)?.accent || ACCENTS[0];
+  let draftName = findMember(pickedId)?.name === "You" ? "" : findMember(pickedId)?.name || "";
+
+  const renderContent = () => {
+    const tiles = members
+      .map(
+        (m) => `
+        <button type="button" class="identity-tile ${!isNewMode && m.id === pickedId ? "is-selected" : ""}" data-pick-tile="${escapeHtml(m.id)}">
+          <span class="avatar-sm" style="background:${escapeHtml(m.accent)}">${escapeHtml(m.initials)}</span>
+          <span style="min-width:0;">
+            <span class="identity-tile-name">${escapeHtml(m.name)}</span>
+            <span class="identity-tile-sub">${m.id === appState.meId ? "Active" : "Select"}</span>
+          </span>
+        </button>
+      `
+      )
+      .join("");
+
+    const addTile = `
+      <button type="button" class="identity-tile ${isNewMode ? "is-selected" : ""}" id="pickNewBtn">
+        <span class="avatar-sm" style="background:var(--glass-bg-sub);color:var(--ink-1);border:1px solid var(--border-hairline);">${ICONS.plus}</span>
+        <span>
+          <span class="identity-tile-name">I'm new</span>
+          <span class="identity-tile-sub">Add profile</span>
+        </span>
+      </button>
+    `;
+
+    const displayLabel = draftName.trim() || (isNewMode ? "New Member" : findMember(pickedId)?.name || "You");
+
+    openSheet(
+      isFirstRun ? "Welcome to 75 Soft" : "Your profile",
+      isFirstRun ? "Claim your spot and type your name to start." : "Switch profiles or update your name and color.",
+      `
+        <div class="identity-grid">${tiles}${addTile}</div>
+
+        <div class="settings-section">
+          <div class="field-group">
+            <label class="field-label" for="onboardNameInput">Your name</label>
+            <input
+              type="text"
+              class="field-input"
+              id="onboardNameInput"
+              maxlength="32"
+              placeholder="e.g. Alex"
+              value="${escapeHtml(draftName)}"
+              autocomplete="given-name"
+            />
+          </div>
+          <div class="field-group">
+            <span class="field-label">Ring color</span>
+            <div class="swatch-row">
+              ${ACCENTS.map(
+                (hex) => `<button type="button" class="swatch-dot ${pickedAccent.toLowerCase() === hex.toLowerCase() ? "is-active" : ""}" style="background:${hex}" data-onboard-swatch="${hex}" aria-label="Color ${hex}"></button>`
+              ).join("")}
+            </div>
+          </div>
+        </div>
+
+        <button type="button" class="primary-btn is-full" id="confirmIdentityBtn">
+          Continue as ${escapeHtml(displayLabel)}
+        </button>
+      `
+    );
+
+    const body = document.getElementById("sheetBody");
+    const input = body.querySelector("#onboardNameInput");
+    const cta = body.querySelector("#confirmIdentityBtn");
+
+    input?.addEventListener("input", () => {
+      draftName = input.value;
+      const nextLabel = draftName.trim() || (isNewMode ? "New Member" : findMember(pickedId)?.name || "You");
+      cta.textContent = `Continue as ${nextLabel}`;
+    });
+
+    body.querySelectorAll("[data-pick-tile]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        isNewMode = false;
+        pickedId = btn.dataset.pickTile;
+        const m = findMember(pickedId);
+        pickedAccent = m?.accent || ACCENTS[0];
+        draftName = m?.name === "You" ? "" : m?.name || "";
+        renderContent();
+      });
+    });
+
+    body.querySelector("#pickNewBtn")?.addEventListener("click", () => {
+      isNewMode = true;
+      pickedAccent = ACCENTS[members.length % ACCENTS.length];
+      draftName = "";
+      renderContent();
+      setTimeout(() => document.getElementById("onboardNameInput")?.focus(), 40);
+    });
+
+    body.querySelectorAll("[data-onboard-swatch]").forEach((dot) => {
+      dot.addEventListener("click", () => {
+        pickedAccent = dot.dataset.onboardSwatch;
+        body.querySelectorAll("[data-onboard-swatch]").forEach((d) => d.classList.toggle("is-active", d === dot));
+      });
+    });
+
+    cta?.addEventListener("click", async () => {
+      const cleaned = draftName.trim();
+      try {
+        if (isNewMode) {
+          if (!cleaned) {
+            showToast("Enter your name first");
+            input?.focus();
+            return;
+          }
+          const res = await api("/api/members", {
+            method: "POST",
+            body: JSON.stringify({ name: cleaned, accent: pickedAccent }),
+          });
+          appState.data = res.state;
+          appState.meId = res.member.id;
+          appState.selectedMemberId = res.member.id;
+          appState.calendarMemberId = res.member.id;
+          localStorage.setItem(STORAGE_ME_KEY, res.member.id);
+          appState.allowEditOther = false;
+          closeSheet();
+          renderAll();
+          showToast(`Welcome, ${res.member.name}`);
+          return;
+        }
+
+        const target = findMember(pickedId);
+        const finalName = cleaned || target?.name || "You";
+        if (finalName !== target?.name || pickedAccent.toLowerCase() !== target?.accent.toLowerCase()) {
+          const res = await api(`/api/members/${encodeURIComponent(pickedId)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ name: finalName, accent: pickedAccent }),
+          });
+          appState.data = res.state;
+        }
+        appState.meId = pickedId;
+        appState.selectedMemberId = pickedId;
+        appState.calendarMemberId = pickedId;
+        appState.allowEditOther = false;
+        localStorage.setItem(STORAGE_ME_KEY, pickedId);
+        closeSheet();
+        renderAll();
+        showToast(`Signed in as ${finalName}`);
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  };
+
+  renderContent();
+}
+
+function openCheerSheet(toMemberId) {
+  const toMember = findMember(toMemberId);
+  const fromMember = findMember(appState.meId) || appState.data.members[0];
+  if (!toMember || !fromMember) return;
+
+  openSheet(
+    `Cheer ${toMember.name}`,
+    `Sending as ${fromMember.name} · Day ${appState.selectedDay}`,
+    `
+      <div class="chip-row">
+        ${CHEER_PRESETS.map(
+          (p) => `<button type="button" class="chip-btn" data-cheer-preset="${escapeHtml(p)}">${escapeHtml(p)}</button>`
+        ).join("")}
+      </div>
+      <input type="text" class="field-input" id="cheerMsgInput" maxlength="140" placeholder="Write a quick note..." />
+      <button type="button" class="primary-btn is-full" id="sendCheerBtn">Send Cheer</button>
+    `
+  );
+
+  const body = document.getElementById("sheetBody");
+  body.querySelectorAll("[data-cheer-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      body.querySelector("#cheerMsgInput").value = btn.dataset.cheerPreset;
+    });
+  });
+
+  body.querySelector("#sendCheerBtn")?.addEventListener("click", async () => {
+    const message = body.querySelector("#cheerMsgInput").value.trim() || "Sending a boost!";
+    try {
+      const res = await api("/api/cheers", {
+        method: "POST",
+        body: JSON.stringify({
+          fromMemberId: fromMember.id,
+          toMemberId: toMember.id,
+          day: appState.selectedDay,
+          message,
+        }),
+      });
+      appState.data = res.state;
+      closeSheet();
+      renderAll();
+      showToast(`Cheered ${toMember.name}`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+}
+
+function openSettingsSheet() {
+  const ch = appState.data.challenge;
+  const curTheme = document.documentElement.getAttribute("data-theme") || "light";
+
+  const manageRows = appState.data.members
+    .map(
+      (m) => `
+      <div class="crew-manage-row">
+        <span class="avatar-xs" style="background:${escapeHtml(m.accent)}">${escapeHtml(m.initials)}</span>
+        <input type="text" class="field-input" value="${escapeHtml(m.name)}" data-rename-input="${escapeHtml(m.id)}" maxlength="32" />
+        <button type="button" class="soft-btn" data-save-member="${escapeHtml(m.id)}">Save</button>
+        ${
+          appState.data.members.length > 1
+            ? `<button type="button" class="danger-btn" data-del-member="${escapeHtml(m.id)}">Remove</button>`
+            : ""
+        }
+      </div>
+    `
+    )
+    .join("");
+
+  openSheet(
+    "Settings",
+    "Appearance, crew management, phone install, and backups.",
+    `
+      <div class="settings-section">
+        <h3>Appearance</h3>
+        <div class="ios-seg">
+          <button type="button" class="${curTheme === "light" ? "is-active" : ""}" data-set-theme="light">Light Glass</button>
+          <button type="button" class="${curTheme === "dark" ? "is-active" : ""}" data-set-theme="dark">Dark Glass</button>
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <h3>Challenge details</h3>
+        <div class="field-group">
+          <label class="field-label" for="chTitleInput">Title</label>
+          <input type="text" class="field-input" id="chTitleInput" value="${escapeHtml(ch.title)}" maxlength="48" />
+        </div>
+        <div class="inline-row">
+          <div class="field-group" style="flex:1;">
+            <label class="field-label" for="chStartInput">Start date</label>
+            <input type="date" class="field-input tabular" id="chStartInput" value="${escapeHtml(ch.startDate)}" />
+          </div>
+          <div class="field-group" style="width:110px;">
+            <label class="field-label" for="chActiveDayInput">Active day</label>
+            <input type="number" class="field-input tabular" id="chActiveDayInput" min="1" max="75" value="${ch.activeDay}" />
+          </div>
+        </div>
+        <button type="button" class="primary-btn is-full" id="saveChallengeBtn">Save Challenge</button>
+      </div>
+
+      <div class="settings-section">
+        <h3>Crew (${appState.data.members.length})</h3>
+        ${manageRows}
+        <div class="inline-row">
+          <input type="text" class="field-input" id="newMemberName" placeholder="Add friend name..." maxlength="32" />
+          <button type="button" class="soft-btn" style="height:44px;padding:0 16px;" id="addMemberSubmitBtn">Add</button>
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <h3>Install as phone app</h3>
+        <ol class="install-steps">
+          <li><strong>iPhone (Safari):</strong> Tap Share, then <strong>Add to Home Screen</strong>.</li>
+          <li><strong>Android (Chrome):</strong> Tap the menu, then <strong>Install app</strong>.</li>
+        </ol>
+      </div>
+
+      <div class="settings-section">
+        <h3>Persistent memory & backups</h3>
+        <div class="backup-grid">
+          <a href="/api/export" class="crew-action-btn" style="text-decoration:none;">Export JSON</a>
+          <label class="crew-action-btn" style="cursor:pointer;">
+            Import JSON
+            <input type="file" accept="application/json" id="importFileInput" class="hidden" />
+          </label>
+          <button type="button" class="crew-action-btn" id="restoreDemoBtn">Sample week</button>
+          <button type="button" class="danger-btn" style="height:44px;" id="startFreshBtn">Start fresh</button>
+        </div>
+      </div>
+    `
+  );
+
+  const body = document.getElementById("sheetBody");
+
+  body.querySelectorAll("[data-set-theme]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      applyTheme(btn.dataset.setTheme);
+      body.querySelectorAll("[data-set-theme]").forEach((b) => b.classList.toggle("is-active", b === btn));
+    });
+  });
+
+  body.querySelector("#saveChallengeBtn")?.addEventListener("click", async () => {
+    try {
+      const res = await api("/api/challenge", {
+        method: "PATCH",
+        body: JSON.stringify({
+          title: body.querySelector("#chTitleInput").value.trim(),
+          startDate: body.querySelector("#chStartInput").value,
+          activeDay: Number(body.querySelector("#chActiveDayInput").value),
+        }),
+      });
+      appState.data = res.state;
+      appState.selectedDay = res.state.challenge.activeDay;
+      renderAll();
+      showToast("Challenge updated");
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  body.querySelectorAll("[data-save-member]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.saveMember;
+      const input = body.querySelector(`[data-rename-input="${id}"]`);
+      try {
+        const res = await api(`/api/members/${encodeURIComponent(id)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ name: input.value.trim() }),
+        });
+        appState.data = res.state;
+        renderAll();
+        openSettingsSheet();
+        showToast("Member updated");
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  });
+
+  body.querySelectorAll("[data-del-member]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.delMember;
+      try {
+        const res = await api(`/api/members/${encodeURIComponent(id)}`, { method: "DELETE" });
+        appState.data = res.state;
+        if (!findMember(appState.selectedMemberId)) appState.selectedMemberId = res.state.members[0].id;
+        if (!findMember(appState.calendarMemberId)) appState.calendarMemberId = res.state.members[0].id;
+        if (!findMember(appState.meId)) {
+          appState.meId = res.state.members[0].id;
+          localStorage.setItem(STORAGE_ME_KEY, appState.meId);
+        }
+        renderAll();
+        openSettingsSheet();
+        showToast("Member removed");
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  });
+
+  body.querySelector("#addMemberSubmitBtn")?.addEventListener("click", async () => {
+    const name = body.querySelector("#newMemberName").value.trim();
+    if (!name) return;
+    try {
+      const res = await api("/api/members", {
+        method: "POST",
+        body: JSON.stringify({ name }),
+      });
+      appState.data = res.state;
+      renderAll();
+      openSettingsSheet();
+      showToast(`Added ${res.member.name}`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  body.querySelector("#importFileInput")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      const res = await api("/api/import", { method: "POST", body: JSON.stringify(parsed) });
+      appState.data = res.state;
+      appState.selectedDay = res.state.challenge.activeDay;
+      appState.selectedMemberId = res.state.members[0].id;
+      appState.calendarMemberId = res.state.members[0].id;
+      closeSheet();
+      renderAll();
+      showToast("Backup imported");
+    } catch (err) {
+      showToast(`Import failed: ${err.message}`);
+    }
+  });
+
+  body.querySelector("#restoreDemoBtn")?.addEventListener("click", async () => {
+    try {
+      const res = await api("/api/reset", { method: "POST", body: JSON.stringify({ mode: "demo" }) });
+      appState.data = res.state;
+      appState.selectedDay = res.state.challenge.activeDay;
+      appState.selectedMemberId = res.state.members[0].id;
+      appState.calendarMemberId = res.state.members[0].id;
+      closeSheet();
+      renderAll();
+      showToast("Sample week restored");
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  body.querySelector("#startFreshBtn")?.addEventListener("click", async () => {
+    try {
+      const res = await api("/api/reset", { method: "POST", body: JSON.stringify({ mode: "fresh" }) });
+      appState.data = res.state;
+      appState.selectedDay = 1;
+      closeSheet();
+      renderAll();
+      showToast("Fresh start ready on Day 1");
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+}
+
+/* ============================================================
+   Init & Event Wiring
+   ============================================================ */
+
+function renderAll() {
+  if (!appState.data) return;
+  renderHeader();
+  if (appState.view === "today") renderTodayView();
+  if (appState.view === "calendar") renderCalendarView();
+  if (appState.view === "crew") renderCrewView();
+}
+
+function bindEvents() {
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => setView(btn.dataset.view));
+  });
+  document.getElementById("identityBtn").addEventListener("click", () => openIdentitySheet(false));
+  document.getElementById("settingsBtn").addEventListener("click", openSettingsSheet);
+  document.getElementById("sheetCloseBtn").addEventListener("click", closeSheet);
+  document.getElementById("sheetBackdrop").addEventListener("click", (e) => {
+    if (e.target.id === "sheetBackdrop") closeSheet();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !document.getElementById("sheetBackdrop").classList.contains("hidden")) {
+      closeSheet();
+    }
+  });
+}
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  });
+}
+
+applyTheme(localStorage.getItem(STORAGE_THEME_KEY) || "light");
+bindEvents();
+loadState().catch((err) => showToast(`Load error: ${err.message}`));
