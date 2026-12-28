@@ -1,0 +1,51 @@
+rules_version = '2';
+
+// Assumed Data Model (server-only access via firebase-admin/firestore in server.mjs & lib/store.mjs):
+// - Collection challenges (ID: "default"): version (int), title (string <= 48), subtitle (string <= 64),
+//   startDate (YYYY-MM-DD string), timeZone (IANA string), totalDays (int), activeDay (int 1..75),
+//   autoSyncDay (bool), weeklyCheatMealLimit (int 0..7),
+//   sheetsSync (map: webhookUrl, secret <= 128, spreadsheetUrl, endOfDayTime HH:MM, autoSyncEnabled,
+//   lastSyncedDay, lastSyncedAt, lastSyncStatus, lastSyncError <= 240), updatedAt (string)
+// - Collection members (ID: memberId): id (string), name (string <= 32), initials (string <= 4),
+//   accent (hex color string), isHost (bool), avatarDataUrl (string <= 140000 | null),
+//   currentBook (string <= 80), order (int)
+// - Collection entries (ID: "{memberId}:{day}"): memberId (string), day (int 1..75), workout (bool),
+//   workoutNote (string <= 60), noAlcohol (bool), pagesRead (int 0..500), readDone (bool),
+//   waterLiters (number 0..6), waterDone (bool), mindfulEating (bool), cheatMealUsed (bool),
+//   note (string <= 280), updatedAt (string|null)
+// - Collection cheers (ID: cheerId): id (string), fromMemberId (string), toMemberId (string),
+//   day (int 1..75), message (string <= 140), createdAt (string), seq (int)
+//
+// Access Matrix:
+// All client-side Firestore access is DENIED (default deny). The browser PWA in public/ never
+// connects to Firestore directly; it calls passcode-gated REST endpoints on server.mjs, which
+// reads and writes Firestore exclusively via the privileged Firebase Admin SDK
+// (firebase-admin/firestore), which bypasses client security rules.
+// - challenges/{challengeId}: get/list/create/update/delete -> server only (Admin SDK); clients denied
+// - members/{memberId}:       get/list/create/update/delete -> server only (Admin SDK); clients denied
+// - entries/{entryId}:        get/list/create/update/delete -> server only (Admin SDK); clients denied
+// - cheers/{cheerId}:         get/list/create/update/delete -> server only (Admin SDK); clients denied
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /challenges/{challengeId} {
+      allow read, write: if false;
+    }
+
+    match /members/{memberId} {
+      allow read, write: if false;
+    }
+
+    match /entries/{entryId} {
+      allow read, write: if false;
+    }
+
+    match /cheers/{cheerId} {
+      allow read, write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

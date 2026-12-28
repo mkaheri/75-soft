@@ -1,0 +1,14 @@
+.git/
+.env*
+.dockerignore
+Dockerfile
+data/
+tests/
+*.md
+.DS_Store
+node_modules/.cache/
+.cache/
+coverage/
+*.map
+*.d.ts
+*.tsbuildinfo

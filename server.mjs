@@ -163,6 +163,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname.startsWith("/api/") && DEFAULT_PASSCODE && !isRequestAuthenticated(req)) {
+      await store.ready();
       // Allow automated Cloud Scheduler calls to POST /api/sheets/sync if they pass the matching secret header
       const configuredSecret = String(store.getState().sheetsSync?.secret || "");
       const headerSecret = String(req.headers["x-sync-secret"] || "");
@@ -178,6 +179,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === "/api/state" && method === "GET") {
+      await store.ready();
       const dayParam = url.searchParams.get("day");
       sendJson(res, 200, store.getStateWithStats(dayParam ? Number(dayParam) : undefined));
       return;
@@ -192,14 +194,14 @@ const server = http.createServer(async (req, res) => {
       const memberId = decodeURIComponent(parts[2]);
       const day = Number(parts[3]);
       const body = await readJsonBody(req);
-      const result = store.upsertEntry(memberId, day, body);
+      const result = await store.mutate(() => store.upsertEntry(memberId, day, body));
       sendJson(res, 200, result);
       return;
     }
 
     if (pathname === "/api/members" && method === "POST") {
       const body = await readJsonBody(req);
-      const result = store.addMember(body);
+      const result = await store.mutate(() => store.addMember(body));
       sendJson(res, 201, result);
       return;
     }
@@ -213,28 +215,28 @@ const server = http.createServer(async (req, res) => {
       const memberId = decodeURIComponent(parts[2]);
       if (method === "PATCH") {
         const body = await readJsonBody(req);
-        sendJson(res, 200, store.updateMember(memberId, body));
+        sendJson(res, 200, await store.mutate(() => store.updateMember(memberId, body)));
       } else {
-        sendJson(res, 200, store.deleteMember(memberId));
+        sendJson(res, 200, await store.mutate(() => store.deleteMember(memberId)));
       }
       return;
     }
 
     if (pathname === "/api/cheers" && method === "POST") {
       const body = await readJsonBody(req);
-      sendJson(res, 201, store.addCheer(body));
+      sendJson(res, 201, await store.mutate(() => store.addCheer(body)));
       return;
     }
 
     if (pathname === "/api/challenge" && method === "PATCH") {
       const body = await readJsonBody(req);
-      sendJson(res, 200, store.updateChallenge(body));
+      sendJson(res, 200, await store.mutate(() => store.updateChallenge(body)));
       return;
     }
 
     if (pathname === "/api/sheets/config" && method === "PATCH") {
       const body = await readJsonBody(req);
-      sendJson(res, 200, store.updateSheetsConfig(body));
+      sendJson(res, 200, await store.mutate(() => store.updateSheetsConfig(body)));
       return;
     }
 
@@ -247,6 +249,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === "/api/sheets/sync" && method === "POST") {
+      await store.ready();
       const body = await readJsonBody(req);
       const state = store.getState();
       const targetDay =
@@ -255,18 +258,22 @@ const server = http.createServer(async (req, res) => {
           : state.challenge.activeDay || computeCalendarDay(state.challenge.startDate).day;
       try {
         const result = await pushDayToGoogleSheet(state, targetDay);
-        const updated = store.recordSheetsSyncResult({
-          day: result.day,
-          status: "ok",
-          syncedAt: result.syncedAt,
-        });
+        const updated = await store.mutate(() =>
+          store.recordSheetsSyncResult({
+            day: result.day,
+            status: "ok",
+            syncedAt: result.syncedAt,
+          })
+        );
         sendJson(res, 200, { ...result, state: updated.state });
       } catch (syncErr) {
-        const updated = store.recordSheetsSyncResult({
-          day: targetDay,
-          status: "error",
-          error: syncErr.message,
-        });
+        const updated = await store.mutate(() =>
+          store.recordSheetsSyncResult({
+            day: targetDay,
+            status: "error",
+            error: syncErr.message,
+          })
+        );
         sendJson(res, Number(syncErr.status) || 502, {
           error: syncErr.message,
           state: updated.state,
@@ -276,6 +283,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === "/api/export.csv" && method === "GET") {
+      await store.ready();
       const csv = buildCsvExport(store.getState());
       res.writeHead(200, {
         "Content-Type": "text/csv; charset=utf-8",
@@ -288,11 +296,12 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === "/api/reset" && method === "POST") {
-      sendJson(res, 200, store.reset());
+      sendJson(res, 200, await store.mutate(() => store.reset()));
       return;
     }
 
     if (pathname === "/api/export" && method === "GET") {
+      await store.ready();
       const payload = JSON.stringify(store.getState(), null, 2);
       res.writeHead(200, {
         "Content-Type": "application/json; charset=utf-8",
@@ -306,7 +315,7 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === "/api/import" && method === "POST") {
       const body = await readJsonBody(req);
-      sendJson(res, 200, store.importState(body));
+      sendJson(res, 200, await store.mutate(() => store.importState(body)));
       return;
     }
 
@@ -322,39 +331,60 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, HOST, () => {
-  console.log(`75 Soft server listening at http://${HOST}:${PORT}`);
-  console.log(`Memory store: ${DATA_FILE}`);
-});
-
 // Lightweight end-of-day scheduler aligned to challenge.timeZone (default America/Chicago, 23:59 CST).
 // (On serverless Cloud Run, call POST /api/sheets/sync via Cloud Scheduler with x-sync-secret.)
 let eodRunning = false;
-setInterval(async () => {
-  if (eodRunning) return;
-  const state = store.getState();
-  const cfg = state.sheetsSync;
-  if (!cfg?.autoSyncEnabled || !cfg?.webhookUrl) return;
-  const tz = state.challenge.timeZone || DEFAULT_TIME_ZONE;
-  const nowParts = getDatePartsInTimeZone(new Date(), tz);
-  const cal = computeCalendarDay(state.challenge.startDate, new Date(), tz);
-  if (cal.isBeforeStart || cal.isAfterEnd) return;
-  if (cfg.lastSyncedDay === cal.day && cfg.lastSyncStatus === "ok") return;
+function startEodScheduler() {
+  setInterval(async () => {
+    if (eodRunning) return;
+    eodRunning = true;
+    try {
+      await store.ready();
+      const state = store.getState();
+      const cfg = state.sheetsSync;
+      if (!cfg?.autoSyncEnabled || !cfg?.webhookUrl) return;
+      const tz = state.challenge.timeZone || DEFAULT_TIME_ZONE;
+      const nowParts = getDatePartsInTimeZone(new Date(), tz);
+      const cal = computeCalendarDay(state.challenge.startDate, new Date(), tz);
+      if (cal.isBeforeStart || cal.isAfterEnd) return;
+      if (cfg.lastSyncedDay === cal.day && cfg.lastSyncStatus === "ok") return;
 
-  const [targetH, targetM] = String(cfg.endOfDayTime || "23:59").split(":").map(Number);
-  const nowMinutes = nowParts.hour * 60 + nowParts.minute;
-  const targetMinutes = (Number.isFinite(targetH) ? targetH : 23) * 60 + (Number.isFinite(targetM) ? targetM : 59);
-  if (nowMinutes < targetMinutes) return;
+      const [targetH, targetM] = String(cfg.endOfDayTime || "23:59").split(":").map(Number);
+      const nowMinutes = nowParts.hour * 60 + nowParts.minute;
+      const targetMinutes =
+        (Number.isFinite(targetH) ? targetH : 23) * 60 + (Number.isFinite(targetM) ? targetM : 59);
+      if (nowMinutes < targetMinutes) return;
 
-  eodRunning = true;
-  try {
-    const result = await pushDayToGoogleSheet(state, cal.day);
-    store.recordSheetsSyncResult({ day: result.day, status: "ok", syncedAt: result.syncedAt });
-    console.log(`EOD Google Sheets sync complete for Day ${result.day} (${result.rowsSent} rows)`);
-  } catch (err) {
-    store.recordSheetsSyncResult({ day: cal.day, status: "error", error: err.message });
-    console.error(`EOD Google Sheets sync failed for Day ${cal.day}:`, err.message);
-  } finally {
-    eodRunning = false;
-  }
-}, 60 * 1000).unref();
+      try {
+        const result = await pushDayToGoogleSheet(state, cal.day);
+        await store.mutate(() =>
+          store.recordSheetsSyncResult({ day: result.day, status: "ok", syncedAt: result.syncedAt })
+        );
+        console.log(`EOD Google Sheets sync complete for Day ${result.day} (${result.rowsSent} rows)`);
+      } catch (err) {
+        await store.mutate(() =>
+          store.recordSheetsSyncResult({ day: cal.day, status: "error", error: err.message })
+        );
+        console.error(`EOD Google Sheets sync failed for Day ${cal.day}:`, err.message);
+      }
+    } catch (err) {
+      console.error("EOD scheduler error:", err.message);
+    } finally {
+      eodRunning = false;
+    }
+  }, 60 * 1000).unref();
+}
+
+async function start() {
+  await store.init();
+  server.listen(PORT, HOST, () => {
+    console.log(`75 Soft server listening at http://${HOST}:${PORT}`);
+    console.log(`Memory store: ${store.describeBackend()}`);
+  });
+  startEodScheduler();
+}
+
+start().catch((err) => {
+  console.error("Failed to start 75 Soft server:", err);
+  process.exit(1);
+});

@@ -5,7 +5,10 @@
   "description": "Apple-inspired Liquid Glass 75 Soft challenge tracker for friends with persistent memory.",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test tests/store.test.mjs"
+    "test": "node --test tests/store.test.mjs tests/firestore.test.mjs"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0"
   },
   "engines": {
     "node": ">=20.0.0"
