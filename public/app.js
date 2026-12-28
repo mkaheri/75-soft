@@ -82,6 +82,10 @@ const appState = {
   confirmClearDay: false,
   confirmClearTimer: null,
   lastSheetTrigger: null,
+  bodyScrollLocked: false,
+  lockedScrollY: 0,
+  onSheetBeforeClose: null,
+  rawPhotoCache: {},
   saveTimer: null,
   toastTimer: null,
 };
@@ -432,8 +436,7 @@ async function openPhotoCropModal(source, { accent = "#007AFF", onApply } = {}) 
 
   const close = () => {
     backdrop.classList.add("hidden");
-    const sheetHidden = document.getElementById("sheetBackdrop")?.classList.contains("hidden");
-    if (sheetHidden) document.body.classList.remove("sheet-open");
+    unlockBodyScrollIfNoModals();
     cleanup();
   };
 
@@ -505,7 +508,7 @@ async function openPhotoCropModal(source, { accent = "#007AFF", onApply } = {}) 
   applyBtn?.addEventListener("click", onApplyClick);
   backdrop.addEventListener("click", onBackdropClick);
 
-  document.body.classList.add("sheet-open");
+  lockBodyScroll();
   backdrop.classList.remove("hidden");
   draw();
 }
@@ -598,6 +601,7 @@ function showPasscodeGate() {
   const gate = document.getElementById("passcodeGate");
   const input = document.getElementById("passcodeInput");
   if (!gate) return;
+  lockBodyScroll();
   gate.classList.remove("hidden");
   document.getElementById("passcodeError")?.classList.add("hidden");
   setTimeout(() => input?.focus(), 60);
@@ -605,6 +609,7 @@ function showPasscodeGate() {
 
 function hidePasscodeGate() {
   document.getElementById("passcodeGate")?.classList.add("hidden");
+  unlockBodyScrollIfNoModals();
 }
 
 function bindPasscodeGate() {
@@ -1710,7 +1715,7 @@ function renderCrewView() {
   `;
 
   container.querySelector("#addFriendBtn")?.addEventListener("click", () => {
-    openSettingsSheet();
+    openSettingsSheet(false);
     setTimeout(() => document.getElementById("newMemberName")?.focus(), 120);
   });
 
@@ -1731,36 +1736,175 @@ function renderCrewView() {
    Sheets — First-Go Rename Onboarding, Cheer, Settings
    ============================================================ */
 
-function openSheet(title, subtitle, bodyHtml) {
-  appState.lastSheetTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+function isAnyModalOpen() {
+  const sheetOpen = !document.getElementById("sheetBackdrop")?.classList.contains("hidden");
+  const cropOpen = !document.getElementById("photoCropBackdrop")?.classList.contains("hidden");
+  const gateOpen = !document.getElementById("passcodeGate")?.classList.contains("hidden");
+  return sheetOpen || cropOpen || gateOpen;
+}
+
+function lockBodyScroll() {
+  if (appState.bodyScrollLocked) return;
+  appState.lockedScrollY = window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0;
+  appState.bodyScrollLocked = true;
+  document.documentElement.classList.add("sheet-open");
+  document.body.classList.add("sheet-open");
+  document.body.style.top = `-${appState.lockedScrollY}px`;
+}
+
+function unlockBodyScrollIfNoModals() {
+  if (!appState.bodyScrollLocked || isAnyModalOpen()) return;
+  const restoreY = appState.lockedScrollY;
+  appState.bodyScrollLocked = false;
+  document.documentElement.classList.remove("sheet-open");
+  document.body.classList.remove("sheet-open");
+  document.body.style.top = "";
+  window.scrollTo(0, restoreY);
+}
+
+function openSheet(title, subtitle, bodyHtml, { preserveScroll = false, onBeforeClose = null } = {}) {
+  const backdrop = document.getElementById("sheetBackdrop");
+  const sheetBody = document.getElementById("sheetBody");
+  const wasHidden = backdrop.classList.contains("hidden");
+  const prevScrollTop = preserveScroll && !wasHidden ? sheetBody.scrollTop : 0;
+
+  if (wasHidden) {
+    appState.lastSheetTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
+  appState.onSheetBeforeClose = onBeforeClose;
+
   document.getElementById("sheetTitle").textContent = title;
   const subEl = document.getElementById("sheetSubtitle");
   subEl.textContent = subtitle || "";
   subEl.classList.toggle("hidden", !subtitle);
-  document.getElementById("sheetBody").innerHTML = bodyHtml;
-  document.body.classList.add("sheet-open");
-  document.getElementById("sheetBackdrop").classList.remove("hidden");
+  sheetBody.innerHTML = bodyHtml;
+  lockBodyScroll();
+  backdrop.classList.remove("hidden");
+  sheetBody.scrollTop = prevScrollTop;
 }
 
 function closeSheet() {
+  const beforeClose = appState.onSheetBeforeClose;
+  appState.onSheetBeforeClose = null;
+  if (typeof beforeClose === "function") {
+    try {
+      beforeClose();
+    } catch {}
+  }
   document.getElementById("sheetBackdrop").classList.add("hidden");
-  const cropHidden = document.getElementById("photoCropBackdrop")?.classList.contains("hidden");
-  if (cropHidden !== false) document.body.classList.remove("sheet-open");
-  appState.lastSheetTrigger?.focus?.();
+  unlockBodyScrollIfNoModals();
+  appState.lastSheetTrigger?.focus?.({ preventScroll: true });
   appState.lastSheetTrigger = null;
 }
 
 function openIdentitySheet(isFirstRun = false) {
-  const members = appState.data.members;
-  let pickedId = appState.meId || members[0]?.id;
+  let pickedId = appState.meId || appState.data.members[0]?.id;
   let isNewMode = false;
   let pickedAccent = findMember(pickedId)?.accent || ACCENTS[0];
   let draftName = findMember(pickedId)?.name === "You" ? "" : findMember(pickedId)?.name || "";
   let draftAvatar = findMember(pickedId)?.avatarDataUrl || null;
-  let draftRawPhoto = null;
   let draftBook = findMember(pickedId)?.currentBook || "";
+  let newModeRawPhoto = null;
+  let nameDebounceTimer = null;
+  let bookDebounceTimer = null;
+  let saveChain = Promise.resolve();
+  let sheetClosed = false;
 
-  const renderContent = () => {
+  const setProfileSaveNote = (text, state = "") => {
+    const hint = document.getElementById("profileSaveHint");
+    if (!hint) return;
+    hint.textContent = text;
+    hint.classList.remove("is-saving", "is-saved", "is-error");
+    if (state) hint.classList.add(`is-${state}`);
+  };
+
+  const syncTileInPlace = (targetId) => {
+    const updated = findMember(targetId);
+    if (!updated) return;
+    const tile = Array.from(document.querySelectorAll("[data-pick-tile]")).find(
+      (el) => el.dataset.pickTile === targetId
+    );
+    if (!tile) return;
+    const nameEl = tile.querySelector(".identity-tile-name");
+    if (nameEl) nameEl.textContent = updated.name;
+    const avatarEl = tile.querySelector(".avatar-sm");
+    if (avatarEl) {
+      avatarEl.style.background = updated.accent;
+      avatarEl.innerHTML = renderAvatarInner(updated);
+    }
+  };
+
+  const queueMemberSave = (targetId, patch, { toastMsg = null, rerenderSheet = false } = {}) => {
+    if (!targetId) return saveChain;
+    const keys = Object.keys(patch || {});
+    if (keys.length === 0) return saveChain;
+    setProfileSaveNote("Saving...", "saving");
+    setSaveStatus("saving", "Saving");
+
+    const run = async () => {
+      try {
+        const res = await api(`/api/members/${encodeURIComponent(targetId)}`, {
+          method: "PATCH",
+          body: JSON.stringify(patch),
+        });
+        appState.data = res.state;
+        setSaveStatus("saved", "Saved");
+        renderAll();
+        if (toastMsg) showToast(toastMsg);
+
+        const sheetOpen = !sheetClosed && !document.getElementById("sheetBackdrop")?.classList.contains("hidden");
+        if (sheetOpen) {
+          if (rerenderSheet) {
+            renderContent({ preserveScroll: true });
+          } else {
+            syncTileInPlace(targetId);
+          }
+          setProfileSaveNote("Saved", "saved");
+        }
+      } catch (err) {
+        setSaveStatus("error", "Error");
+        setProfileSaveNote("Save failed", "error");
+        showToast(err.message);
+      }
+    };
+
+    saveChain = saveChain.then(run, run);
+    return saveChain;
+  };
+
+  const flushPendingTextSaves = (targetId = pickedId, { restoreIfEmpty = false } = {}) => {
+    clearTimeout(nameDebounceTimer);
+    clearTimeout(bookDebounceTimer);
+    nameDebounceTimer = null;
+    bookDebounceTimer = null;
+    if (isNewMode || !targetId) return;
+    const target = findMember(targetId);
+    if (!target) return;
+
+    const patch = {};
+    const trimmedName = draftName.trim();
+    if (!trimmedName) {
+      if (restoreIfEmpty && target.name !== "You") {
+        draftName = target.name;
+        const nameInput = document.getElementById("onboardNameInput");
+        if (nameInput) nameInput.value = target.name;
+      }
+    } else if (trimmedName !== target.name) {
+      patch.name = trimmedName;
+    }
+
+    const trimmedBook = draftBook.trim();
+    if (trimmedBook !== (target.currentBook || "")) {
+      patch.currentBook = trimmedBook;
+    }
+
+    if (Object.keys(patch).length > 0) {
+      queueMemberSave(targetId, patch, { rerenderSheet: false });
+    }
+  };
+
+  const renderContent = ({ preserveScroll = false } = {}) => {
+    const members = appState.data.members;
     const tiles = members
       .map(
         (m) => `
@@ -1791,6 +1935,12 @@ function openIdentitySheet(isFirstRun = false) {
       ? `<img class="avatar-img" src="${escapeHtml(draftAvatar)}" alt="Preview" />`
       : escapeHtml(previewInitial);
 
+    const footerBtnHtml = isNewMode
+      ? `<button type="button" class="primary-btn is-full" id="confirmIdentityBtn">Create Profile</button>`
+      : isFirstRun
+      ? `<button type="button" class="primary-btn is-full" id="confirmIdentityBtn">Start as ${escapeHtml(displayLabel)}</button>`
+      : `<button type="button" class="soft-btn is-full" id="closeProfileDoneBtn">Done</button>`;
+
     openSheet(
       isFirstRun ? "Welcome to 75 Soft" : "Profile",
       isFirstRun ? "Pick your name to start." : "",
@@ -1798,6 +1948,14 @@ function openIdentitySheet(isFirstRun = false) {
         <div class="identity-grid">${tiles}${addTile}</div>
 
         <div class="settings-section">
+          ${
+            !isNewMode
+              ? `<div class="profile-card-head">
+                   <h3>Profile details</h3>
+                   <span class="profile-save-hint" id="profileSaveHint">Saves automatically</span>
+                 </div>`
+              : ""
+          }
           <div class="photo-picker-row">
             <span class="avatar-lg" id="onboardAvatarPreview" style="background:${escapeHtml(pickedAccent)}">${previewInner}</span>
             <div class="photo-picker-actions">
@@ -1850,29 +2008,108 @@ function openIdentitySheet(isFirstRun = false) {
           </div>
         </div>
 
-        <button type="button" class="primary-btn is-full" id="confirmIdentityBtn">
-          Continue as ${escapeHtml(displayLabel)}
-        </button>
-      `
+        ${footerBtnHtml}
+      `,
+      {
+        preserveScroll,
+        onBeforeClose() {
+          sheetClosed = true;
+          flushPendingTextSaves(pickedId);
+        },
+      }
     );
 
     const body = document.getElementById("sheetBody");
     const input = body.querySelector("#onboardNameInput");
+    const bookInput = body.querySelector("#onboardBookInput");
     const cta = body.querySelector("#confirmIdentityBtn");
 
     input?.addEventListener("input", () => {
       draftName = input.value;
       const nextLabel = draftName.trim() || (isNewMode ? "New Member" : findMember(pickedId)?.name || "You");
-      cta.textContent = `Continue as ${nextLabel}`;
+      if (cta && !isNewMode && isFirstRun) {
+        cta.textContent = `Start as ${nextLabel}`;
+      }
       if (!draftAvatar) {
         const prev = body.querySelector("#onboardAvatarPreview");
         if (prev) prev.textContent = (nextLabel[0] || "?").toUpperCase();
       }
+      if (!isNewMode) {
+        const tile = Array.from(body.querySelectorAll("[data-pick-tile]")).find(
+          (el) => el.dataset.pickTile === pickedId
+        );
+        const tileName = tile?.querySelector(".identity-tile-name");
+        if (tileName) tileName.textContent = nextLabel;
+
+        const targetId = pickedId;
+        clearTimeout(nameDebounceTimer);
+        const cleaned = draftName.trim();
+        if (cleaned && cleaned !== findMember(targetId)?.name) {
+          setProfileSaveNote("Saving...", "saving");
+          nameDebounceTimer = setTimeout(() => {
+            if (!sheetClosed && !isNewMode && pickedId === targetId) {
+              queueMemberSave(targetId, { name: cleaned }, { rerenderSheet: false });
+            }
+          }, 550);
+        }
+      }
     });
 
-    body.querySelector("#onboardBookInput")?.addEventListener("input", (e) => {
-      draftBook = e.target.value;
+    input?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        input.blur();
+      }
     });
+
+    input?.addEventListener("blur", () => {
+      if (!isNewMode) {
+        flushPendingTextSaves(pickedId, { restoreIfEmpty: true });
+      }
+    });
+
+    bookInput?.addEventListener("input", (e) => {
+      draftBook = e.target.value;
+      if (!isNewMode) {
+        const targetId = pickedId;
+        clearTimeout(bookDebounceTimer);
+        const cleaned = draftBook.trim();
+        if (cleaned !== (findMember(targetId)?.currentBook || "")) {
+          setProfileSaveNote("Saving...", "saving");
+          bookDebounceTimer = setTimeout(() => {
+            if (!sheetClosed && !isNewMode && pickedId === targetId) {
+              queueMemberSave(targetId, { currentBook: cleaned }, { rerenderSheet: false });
+            }
+          }, 550);
+        }
+      }
+    });
+
+    bookInput?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        bookInput.blur();
+      }
+    });
+
+    bookInput?.addEventListener("blur", () => {
+      if (!isNewMode) {
+        flushPendingTextSaves(pickedId);
+      }
+    });
+
+    const handlePhotoApplied = (croppedDataUrl, rawDataUrl) => {
+      draftAvatar = croppedDataUrl;
+      if (isNewMode) {
+        newModeRawPhoto = rawDataUrl;
+        renderContent({ preserveScroll: true });
+        return;
+      }
+      const targetId = pickedId;
+      appState.rawPhotoCache[targetId] = rawDataUrl;
+      renderContent({ preserveScroll: true });
+      queueMemberSave(targetId, { avatarDataUrl: croppedDataUrl }, { toastMsg: "Photo saved", rerenderSheet: true });
+    };
 
     body.querySelector("#onboardPhotoInput")?.addEventListener("change", (e) => {
       const file = e.target.files?.[0];
@@ -1880,55 +2117,67 @@ function openIdentitySheet(isFirstRun = false) {
       if (!file) return;
       openPhotoCropModal(file, {
         accent: pickedAccent,
-        onApply(croppedDataUrl, rawDataUrl) {
-          draftAvatar = croppedDataUrl;
-          draftRawPhoto = rawDataUrl;
-          renderContent();
-        },
+        onApply: handlePhotoApplied,
       });
     });
 
     body.querySelector("#resizePhotoBtn")?.addEventListener("click", () => {
-      const source = draftRawPhoto || draftAvatar;
+      const source = (!isNewMode ? appState.rawPhotoCache[pickedId] : newModeRawPhoto) || draftAvatar;
       if (!source) return;
       openPhotoCropModal(source, {
         accent: pickedAccent,
-        onApply(croppedDataUrl, rawDataUrl) {
-          draftAvatar = croppedDataUrl;
-          draftRawPhoto = rawDataUrl;
-          renderContent();
-        },
+        onApply: handlePhotoApplied,
       });
     });
 
     body.querySelector("#removePhotoBtn")?.addEventListener("click", () => {
       draftAvatar = null;
-      draftRawPhoto = null;
-      renderContent();
+      if (isNewMode) {
+        newModeRawPhoto = null;
+        renderContent({ preserveScroll: true });
+        return;
+      }
+      const targetId = pickedId;
+      delete appState.rawPhotoCache[targetId];
+      renderContent({ preserveScroll: true });
+      queueMemberSave(targetId, { avatarDataUrl: null }, { toastMsg: "Photo removed", rerenderSheet: true });
     });
 
     body.querySelectorAll("[data-pick-tile]").forEach((btn) => {
       btn.addEventListener("click", () => {
+        const nextId = btn.dataset.pickTile;
+        if (!isNewMode && nextId === pickedId) return;
+        flushPendingTextSaves(pickedId);
         isNewMode = false;
-        pickedId = btn.dataset.pickTile;
+        pickedId = nextId;
         const m = findMember(pickedId);
         pickedAccent = m?.accent || ACCENTS[0];
         draftName = m?.name === "You" ? "" : m?.name || "";
         draftAvatar = m?.avatarDataUrl || null;
-        draftRawPhoto = null;
         draftBook = m?.currentBook || "";
-        renderContent();
+        newModeRawPhoto = null;
+        if (!isFirstRun && m) {
+          appState.meId = pickedId;
+          appState.selectedMemberId = pickedId;
+          appState.calendarMemberId = pickedId;
+          appState.allowEditOther = false;
+          localStorage.setItem(STORAGE_ME_KEY, pickedId);
+          renderAll();
+          showToast(`Switched to ${m.name}`);
+        }
+        renderContent({ preserveScroll: true });
       });
     });
 
     body.querySelector("#pickNewBtn")?.addEventListener("click", () => {
+      flushPendingTextSaves(pickedId);
       isNewMode = true;
-      pickedAccent = ACCENTS[members.length % ACCENTS.length];
+      pickedAccent = ACCENTS[appState.data.members.length % ACCENTS.length];
       draftName = "";
       draftAvatar = null;
-      draftRawPhoto = null;
       draftBook = "";
-      renderContent();
+      newModeRawPhoto = null;
+      renderContent({ preserveScroll: true });
       setTimeout(() => document.getElementById("onboardNameInput")?.focus(), 40);
     });
 
@@ -1938,7 +2187,14 @@ function openIdentitySheet(isFirstRun = false) {
         body.querySelectorAll("[data-onboard-swatch]").forEach((d) => d.classList.toggle("is-active", d === dot));
         const prev = body.querySelector("#onboardAvatarPreview");
         if (prev) prev.style.background = pickedAccent;
+        if (!isNewMode) {
+          queueMemberSave(pickedId, { accent: pickedAccent }, { rerenderSheet: false });
+        }
       });
+    });
+
+    body.querySelector("#closeProfileDoneBtn")?.addEventListener("click", () => {
+      closeSheet();
     });
 
     cta?.addEventListener("click", async () => {
@@ -1957,39 +2213,34 @@ function openIdentitySheet(isFirstRun = false) {
             body: JSON.stringify({ name: cleaned, accent: pickedAccent, avatarDataUrl: draftAvatar, currentBook: draftBook.trim() }),
           });
           appState.data = res.state;
+          if (newModeRawPhoto) {
+            appState.rawPhotoCache[res.member.id] = newModeRawPhoto;
+          }
           appState.meId = res.member.id;
           appState.selectedMemberId = res.member.id;
           appState.calendarMemberId = res.member.id;
           localStorage.setItem(STORAGE_ME_KEY, res.member.id);
           appState.allowEditOther = false;
+          sheetClosed = true;
           closeSheet();
           renderAll();
           showToast(`Welcome, ${res.member.name}`);
           return;
         }
 
+        // isFirstRun existing profile confirmation
+        flushPendingTextSaves(pickedId, { restoreIfEmpty: true });
+        await saveChain;
         const target = findMember(pickedId);
-        const finalName = cleaned || target?.name || "You";
-        const changed =
-          finalName !== target?.name ||
-          pickedAccent.toLowerCase() !== target?.accent.toLowerCase() ||
-          draftAvatar !== (target?.avatarDataUrl || null) ||
-          draftBook.trim() !== (target?.currentBook || "");
-        if (changed) {
-          const res = await api(`/api/members/${encodeURIComponent(pickedId)}`, {
-            method: "PATCH",
-            body: JSON.stringify({ name: finalName, accent: pickedAccent, avatarDataUrl: draftAvatar, currentBook: draftBook.trim() }),
-          });
-          appState.data = res.state;
-        }
         appState.meId = pickedId;
         appState.selectedMemberId = pickedId;
         appState.calendarMemberId = pickedId;
         appState.allowEditOther = false;
         localStorage.setItem(STORAGE_ME_KEY, pickedId);
+        sheetClosed = true;
         closeSheet();
         renderAll();
-        showToast(`Signed in as ${finalName}`);
+        showToast(`Signed in as ${target?.name || "You"}`);
       } catch (err) {
         showToast(err.message);
       } finally {
@@ -2053,7 +2304,7 @@ function openCheerSheet(toMemberId) {
   });
 }
 
-function openSettingsSheet() {
+function openSettingsSheet(preserveScroll = false) {
   const ch = appState.data.challenge;
   const sheets = appState.data.sheetsSync || {};
   const curTheme = document.documentElement.getAttribute("data-theme") || "light";
@@ -2240,7 +2491,8 @@ function openSettingsSheet() {
         </div>
         <button type="button" class="danger-btn" style="height:44px;width:100%;" id="startFreshBtn">Reset all entries to Day 1</button>
       </div>
-    `
+    `,
+    { preserveScroll }
   );
 
   const body = document.getElementById("sheetBody");
@@ -2306,7 +2558,7 @@ function openSettingsSheet() {
       appState.selectedDay = res.state.challenge.activeDay;
       syncUrlState();
       renderAll();
-      openSettingsSheet();
+      openSettingsSheet(true);
       showToast("Schedule saved");
     } catch (err) {
       showToast(err.message);
@@ -2331,7 +2583,7 @@ function openSettingsSheet() {
         body: JSON.stringify(payload),
       });
       appState.data = res.state;
-      openSettingsSheet();
+      openSettingsSheet(true);
       showToast("Sync saved");
     } catch (err) {
       showToast(err.message);
@@ -2364,7 +2616,7 @@ function openSettingsSheet() {
         body: JSON.stringify({ day: appState.selectedDay }),
       });
       appState.data = res.state;
-      openSettingsSheet();
+      openSettingsSheet(true);
       showToast(`Synced Day ${res.day} (${res.rowsSent} rows)`);
     } catch (err) {
       showToast(err.message);
@@ -2401,7 +2653,7 @@ function openSettingsSheet() {
             });
             appState.data = res.state;
             renderAll();
-            openSettingsSheet();
+            openSettingsSheet(true);
             showToast("Photo updated");
           } catch (err) {
             showToast(err.message);
@@ -2422,7 +2674,7 @@ function openSettingsSheet() {
         });
         appState.data = res.state;
         renderAll();
-        openSettingsSheet();
+        openSettingsSheet(true);
         showToast("Member updated");
       } catch (err) {
         showToast(err.message);
@@ -2443,7 +2695,7 @@ function openSettingsSheet() {
           localStorage.setItem(STORAGE_ME_KEY, appState.meId);
         }
         renderAll();
-        openSettingsSheet();
+        openSettingsSheet(true);
         showToast("Member removed");
       } catch (err) {
         showToast(err.message);
@@ -2461,7 +2713,7 @@ function openSettingsSheet() {
       });
       appState.data = res.state;
       renderAll();
-      openSettingsSheet();
+      openSettingsSheet(true);
       showToast(`Added ${res.member.name}`);
     } catch (err) {
       showToast(err.message);
@@ -2517,19 +2769,68 @@ function bindEvents() {
     btn.addEventListener("click", () => setView(btn.dataset.view));
   });
   document.getElementById("identityBtn").addEventListener("click", () => openIdentitySheet(false));
-  document.getElementById("settingsBtn").addEventListener("click", openSettingsSheet);
+  document.getElementById("settingsBtn").addEventListener("click", () => openSettingsSheet(false));
   document.getElementById("sheetCloseBtn").addEventListener("click", closeSheet);
-  document.getElementById("sheetBackdrop").addEventListener("click", (e) => {
+  const sheetBackdrop = document.getElementById("sheetBackdrop");
+  const sheetBody = document.getElementById("sheetBody");
+  sheetBackdrop.addEventListener("click", (e) => {
     if (e.target.id === "sheetBackdrop") closeSheet();
   });
+
+  // Prevent iOS Safari touch-scroll chaining from L2 sheets to locked L1 background
+  let sheetLastTouchY = 0;
+  sheetBackdrop.addEventListener(
+    "touchstart",
+    (e) => {
+      if (e.touches.length === 1) {
+        sheetLastTouchY = e.touches[0].clientY;
+      }
+    },
+    { passive: true }
+  );
+  sheetBackdrop.addEventListener(
+    "touchmove",
+    (e) => {
+      if (e.touches.length !== 1) return;
+      const currentY = e.touches[0].clientY;
+      const deltaY = currentY - sheetLastTouchY;
+      sheetLastTouchY = currentY;
+
+      if (!sheetBody.contains(e.target)) {
+        e.preventDefault();
+        return;
+      }
+      const maxScroll = sheetBody.scrollHeight - sheetBody.clientHeight;
+      if (maxScroll <= 1) {
+        e.preventDefault();
+        return;
+      }
+      if ((sheetBody.scrollTop <= 0 && deltaY > 0) || (sheetBody.scrollTop >= maxScroll - 1 && deltaY < 0)) {
+        e.preventDefault();
+      }
+    },
+    { passive: false }
+  );
+
+  const cropBackdrop = document.getElementById("photoCropBackdrop");
+  cropBackdrop?.addEventListener(
+    "touchmove",
+    (e) => {
+      if (!e.target.closest("#cropStage, #cropZoomSlider")) {
+        e.preventDefault();
+      }
+    },
+    { passive: false }
+  );
+
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
-    const cropBackdrop = document.getElementById("photoCropBackdrop");
-    if (cropBackdrop && !cropBackdrop.classList.contains("hidden")) {
+    const cropEl = document.getElementById("photoCropBackdrop");
+    if (cropEl && !cropEl.classList.contains("hidden")) {
       document.getElementById("cropCancelBtn")?.click();
       return;
     }
-    if (!document.getElementById("sheetBackdrop").classList.contains("hidden")) {
+    if (!sheetBackdrop.classList.contains("hidden")) {
       closeSheet();
     }
   });
