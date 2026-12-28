@@ -95,7 +95,7 @@
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
 
   /* Safe-area spacing */
-  --safe-top: max(env(safe-area-inset-top), 12px);
+  --safe-top: calc(env(safe-area-inset-top, 0px) + 12px);
   --safe-bottom: max(env(safe-area-inset-bottom), 14px);
   --tab-clearance: calc(var(--safe-bottom) + 92px);
 }
@@ -103,6 +103,8 @@
 html[data-theme="dark"] {
   --bg-base: #0b0e14;
   --bg-grad: linear-gradient(180deg, #0c1018 0%, #090c12 100%);
+  background-color: #0b0e14;
+  color-scheme: dark;
 
   --ink-1: rgba(245, 248, 255, 0.96);
   --ink-2: rgba(226, 232, 245, 0.66);
@@ -142,20 +144,49 @@ html[data-theme="dark"] {
   -webkit-tap-highlight-color: transparent;
 }
 
+html {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
+  background-color: var(--bg-base);
+  color-scheme: light;
+}
+
 html,
 body {
   margin: 0;
   padding: 0;
-  min-height: 100%;
-  overflow-x: hidden;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow-x: clip;
   font-family: var(--font-sans);
   font-size: var(--text-base);
   line-height: 1.4;
   color: var(--ink-1);
-  background: var(--bg-grad);
-  background-attachment: fixed;
+  background-color: var(--bg-base);
+  background-image: var(--bg-grad);
+  background-repeat: no-repeat;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+/* Solid theme-matched status bar cap for iOS standalone PWA (zero height in normal browser) */
+body::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: env(safe-area-inset-top, 0px);
+  background: var(--bg-base);
+  z-index: 60;
+  pointer-events: none;
+}
+
+body.sheet-open {
+  overflow: hidden;
 }
 
 button,
@@ -558,7 +589,7 @@ input:focus-visible {
   top: calc(var(--safe-top) + 56px);
   left: 50%;
   transform: translateX(-50%);
-  z-index: 95;
+  z-index: 130;
   max-width: calc(100% - 32px);
   padding: 10px 18px;
   border-radius: var(--r-pill);
@@ -1590,6 +1621,8 @@ html[data-theme="dark"] .switch-track {
   width: 100%;
   max-width: var(--app-max);
   max-height: 90vh;
+  max-height: 90dvh;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   padding: var(--s-2) var(--s-5) calc(var(--safe-bottom) + var(--s-4));
@@ -1615,6 +1648,7 @@ html[data-theme="dark"] .switch-track {
   background: var(--ink-3);
   opacity: 0.35;
   margin: 0 auto var(--s-3);
+  flex-shrink: 0;
 }
 
 .sheet-header {
@@ -1623,6 +1657,7 @@ html[data-theme="dark"] .switch-track {
   justify-content: space-between;
   gap: var(--s-3);
   margin-bottom: var(--s-4);
+  flex-shrink: 0;
 }
 
 .sheet-heading {
@@ -1645,10 +1680,16 @@ html[data-theme="dark"] .switch-track {
 }
 
 .sheet-body {
+  overflow-x: hidden;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   display: flex;
   flex-direction: column;
   gap: var(--s-3);
+  min-width: 0;
+  width: 100%;
   padding-bottom: var(--s-2);
 }
 
@@ -1656,12 +1697,14 @@ html[data-theme="dark"] .switch-track {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--s-2);
+  min-width: 0;
 }
 
 .identity-tile {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
   min-height: 58px;
   padding: 10px;
   border-radius: var(--r-sub);
@@ -1704,6 +1747,10 @@ html[data-theme="dark"] .switch-track {
   display: flex;
   flex-direction: column;
   gap: var(--s-3);
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  overflow: hidden;
 }
 
 .settings-section h3 {
@@ -1717,6 +1764,8 @@ html[data-theme="dark"] .switch-track {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .field-label {
@@ -1726,6 +1775,7 @@ html[data-theme="dark"] .switch-track {
 }
 
 .field-input {
+  display: block;
   height: var(--tap);
   padding: 0 14px;
   border-radius: var(--r-control);
@@ -1735,21 +1785,69 @@ html[data-theme="dark"] .switch-track {
   font-size: 15px;
   outline: none;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .field-input:focus {
   border-color: var(--accent-azure);
 }
 
+/* Fix iOS Safari native date/time/select intrinsic width overflow */
+input[type="date"].field-input,
+input[type="time"].field-input {
+  -webkit-appearance: none;
+  appearance: none;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 12px;
+  line-height: var(--tap);
+}
+
+input[type="date"].field-input::-webkit-date-and-time-value,
+input[type="time"].field-input::-webkit-date-and-time-value {
+  text-align: left;
+  margin: 0;
+}
+
+select.field-input {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238a94a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5-5 5 5M7 14l5 5 5-5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 15px 15px;
+}
+
 .inline-row {
   display: flex;
   align-items: center;
   gap: var(--s-2);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .inline-row > .field-input {
   flex: 1;
   min-width: 0;
+}
+
+.inline-row > .soft-btn,
+.inline-row > .danger-btn {
+  flex-shrink: 0;
+}
+
+.sheets-secret-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 126px);
+  gap: var(--s-2);
+  align-items: end;
+  min-width: 0;
+  width: 100%;
 }
 
 .swatch-row {
@@ -1812,11 +1910,20 @@ html[data-theme="dark"] .ios-seg button.is-active {
   display: flex;
   align-items: center;
   gap: var(--s-2);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .crew-manage-row .field-input {
   height: var(--tap-sm);
   font-size: 14px;
+  flex: 1;
+  min-width: 0;
+}
+
+.crew-manage-row .soft-btn,
+.crew-manage-row .danger-btn {
+  flex-shrink: 0;
 }
 
 .install-steps {
@@ -2349,4 +2456,129 @@ html[data-theme="dark"] .ios-seg button.is-active {
   * {
     transition-duration: 0.01ms !important;
   }
+}
+
+/* ============================================================
+   Custom "Other" Workout Row
+   ============================================================ */
+
+.custom-workout-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding-top: 10px;
+  border-top: 1px solid var(--border-hairline);
+  min-height: 40px;
+  min-width: 0;
+}
+
+.custom-workout-save {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+/* ============================================================
+   Circular Profile Photo Cropper & Resizer
+   ============================================================ */
+
+.crop-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--s-4);
+  background: rgba(0, 0, 0, 0.68);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  animation: fadeIn 180ms ease;
+}
+
+.crop-card {
+  width: min(100%, 360px);
+  padding: var(--s-5);
+  border-radius: var(--r-sheet);
+  background: var(--glass-sheet-bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-4);
+  overflow: hidden;
+}
+
+.crop-header {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.crop-stage {
+  position: relative;
+  width: 240px;
+  height: 240px;
+  border-radius: var(--r-sub);
+  overflow: hidden;
+  background: #000;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  flex-shrink: 0;
+}
+
+.crop-stage.is-dragging {
+  cursor: grabbing;
+}
+
+.crop-stage canvas {
+  display: block;
+  width: 240px;
+  height: 240px;
+  pointer-events: none;
+}
+
+.crop-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.52);
+  pointer-events: none;
+}
+
+.crop-zoom-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.crop-zoom-row .glass-slider {
+  flex: 1;
+  min-width: 0;
+}
+
+.crop-step-btn {
+  width: 36px;
+  min-width: 36px;
+  padding: 0;
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+.crop-actions {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s-2);
+}
+
+.crop-actions .primary-btn {
+  height: var(--tap);
 }

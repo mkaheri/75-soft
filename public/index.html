@@ -3,11 +3,25 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#eef2f7" id="themeColorMeta" />
+    <meta name="theme-color" content="#0b0e14" id="themeColorMeta" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" id="statusBarStyleMeta" />
     <meta name="apple-mobile-web-app-title" content="75 Soft" />
     <meta name="mobile-web-app-capable" content="yes" />
+    <script>
+      (function () {
+        var t = "light";
+        try {
+          t = localStorage.getItem("75soft_theme") === "dark" ? "dark" : "light";
+        } catch (e) {}
+        document.documentElement.setAttribute("data-theme", t);
+        document.documentElement.style.colorScheme = t;
+        var themeMeta = document.getElementById("themeColorMeta");
+        if (themeMeta) themeMeta.setAttribute("content", t === "dark" ? "#0b0e14" : "#eef2f7");
+        var statusMeta = document.getElementById("statusBarStyleMeta");
+        if (statusMeta) statusMeta.setAttribute("content", t === "dark" ? "black-translucent" : "default");
+      })();
+    </script>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
@@ -148,6 +162,46 @@
           </button>
         </div>
         <div class="sheet-body" id="sheetBody"></div>
+      </div>
+    </div>
+
+    <!-- Circular Profile Photo Cropper & Resizer -->
+    <div class="crop-backdrop hidden" id="photoCropBackdrop" role="dialog" aria-modal="true" aria-labelledby="cropTitle">
+      <div class="crop-card glass-card">
+        <div class="crop-header">
+          <div>
+            <h2 class="sheet-title" id="cropTitle">Adjust Photo</h2>
+            <p class="sheet-subtitle">Drag to position · Pinch or slide to zoom</p>
+          </div>
+          <button type="button" class="icon-btn glass-control" id="cropCloseBtn" aria-label="Close photo editor">
+            <svg class="icon-20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+        <div class="crop-stage" id="cropStage">
+          <canvas id="cropCanvas" width="240" height="240"></canvas>
+          <div class="crop-ring" id="cropRing" aria-hidden="true"></div>
+        </div>
+        <div class="crop-zoom-row" style="--tile-accent: var(--accent-azure);">
+          <button type="button" class="ctrl-btn crop-step-btn" id="cropZoomOut" aria-label="Zoom out">−</button>
+          <input
+            type="range"
+            id="cropZoomSlider"
+            class="glass-slider"
+            min="1"
+            max="3.5"
+            step="0.02"
+            value="1"
+            aria-label="Zoom level"
+          />
+          <button type="button" class="ctrl-btn crop-step-btn" id="cropZoomIn" aria-label="Zoom in">+</button>
+          <button type="button" class="ctrl-btn" id="cropResetBtn">Reset</button>
+        </div>
+        <div class="crop-actions">
+          <button type="button" class="crew-action-btn" id="cropCancelBtn">Cancel</button>
+          <button type="button" class="primary-btn" id="cropApplyBtn">Use Photo</button>
+        </div>
       </div>
     </div>
 

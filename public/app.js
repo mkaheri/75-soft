@@ -78,6 +78,7 @@ const appState = {
   calendarMemberId: null,
   selectedDay: null,
   allowEditOther: false,
+  customWorkoutOpen: false,
   confirmClearDay: false,
   confirmClearTimer: null,
   lastSheetTrigger: null,
@@ -257,7 +258,7 @@ function renderAvatarInner(member) {
   return escapeHtml(member.initials || "?");
 }
 
-function compressImageFileToDataUrl(file, size = 180, quality = 0.82) {
+function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
     if (!file || !file.type.startsWith("image/")) {
       reject(new Error("Please pick an image file."));
@@ -265,29 +266,248 @@ function compressImageFileToDataUrl(file, size = 180, quality = 0.82) {
     }
     const reader = new FileReader();
     reader.onerror = () => reject(new Error("Could not read image file."));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error("Unsupported image format."));
-      img.onload = () => {
-        const canvas = document.createElement("canvas");
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext("2d");
-        // Square center-crop
-        const minSide = Math.min(img.width, img.height);
-        const sx = (img.width - minSide) / 2;
-        const sy = (img.height - minSide) / 2;
-        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
-        let dataUrl = canvas.toDataURL("image/webp", quality);
-        if (!dataUrl.startsWith("data:image/webp")) {
-          dataUrl = canvas.toDataURL("image/jpeg", quality);
-        }
-        resolve(dataUrl);
-      };
-      img.src = reader.result;
-    };
+    reader.onload = () => resolve(String(reader.result || ""));
     reader.readAsDataURL(file);
   });
+}
+
+function loadImageElement(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onerror = () => reject(new Error("Unsupported image format."));
+    img.onload = () => resolve(img);
+    img.src = src;
+  });
+}
+
+let activeCropCleanup = null;
+
+async function openPhotoCropModal(source, { accent = "#007AFF", onApply } = {}) {
+  const backdrop = document.getElementById("photoCropBackdrop");
+  const canvas = document.getElementById("cropCanvas");
+  const stage = document.getElementById("cropStage");
+  const ring = document.getElementById("cropRing");
+  const slider = document.getElementById("cropZoomSlider");
+  const zoomOutBtn = document.getElementById("cropZoomOut");
+  const zoomInBtn = document.getElementById("cropZoomIn");
+  const resetBtn = document.getElementById("cropResetBtn");
+  const cancelBtn = document.getElementById("cropCancelBtn");
+  const closeBtn = document.getElementById("cropCloseBtn");
+  const applyBtn = document.getElementById("cropApplyBtn");
+  if (!backdrop || !canvas || !stage || !slider) return;
+
+  let rawDataUrl;
+  try {
+    rawDataUrl = typeof source === "string" ? source : await readFileAsDataUrl(source);
+    if (!rawDataUrl) throw new Error("Could not read image.");
+  } catch (err) {
+    showToast(err.message);
+    return;
+  }
+
+  let img;
+  try {
+    img = await loadImageElement(rawDataUrl);
+  } catch (err) {
+    showToast(err.message);
+    return;
+  }
+
+  if (activeCropCleanup) activeCropCleanup();
+
+  const STAGE_SIZE = 240;
+  const EXPORT_SIZE = 200;
+  const MAX_LEN = 135000;
+  const ctx = canvas.getContext("2d");
+  const baseScale = STAGE_SIZE / Math.min(img.width, img.height);
+  let zoom = 1;
+  let offsetX = 0;
+  let offsetY = 0;
+
+  if (ring) ring.style.borderColor = accent || "#ffffff";
+
+  const clampOffsets = () => {
+    const scale = baseScale * zoom;
+    const drawW = img.width * scale;
+    const drawH = img.height * scale;
+    const maxX = Math.max(0, (drawW - STAGE_SIZE) / 2);
+    const maxY = Math.max(0, (drawH - STAGE_SIZE) / 2);
+    offsetX = Math.max(-maxX, Math.min(maxX, offsetX));
+    offsetY = Math.max(-maxY, Math.min(maxY, offsetY));
+  };
+
+  const syncSlider = () => {
+    slider.value = String(zoom);
+    const pct = ((zoom - 1) / (3.5 - 1)) * 100;
+    slider.style.setProperty("--pct", `${Math.max(0, Math.min(100, pct))}%`);
+  };
+
+  const draw = () => {
+    clampOffsets();
+    const scale = baseScale * zoom;
+    const drawW = img.width * scale;
+    const drawH = img.height * scale;
+    const dx = (STAGE_SIZE - drawW) / 2 + offsetX;
+    const dy = (STAGE_SIZE - drawH) / 2 + offsetY;
+    ctx.clearRect(0, 0, STAGE_SIZE, STAGE_SIZE);
+    ctx.drawImage(img, dx, dy, drawW, drawH);
+    syncSlider();
+  };
+
+  const setZoom = (nextZoom) => {
+    zoom = Math.max(1, Math.min(3.5, Number(nextZoom) || 1));
+    draw();
+  };
+
+  const pointers = new Map();
+  let lastSingle = null;
+  let lastPinchDist = null;
+
+  const getPinchDist = () => {
+    const pts = Array.from(pointers.values());
+    if (pts.length < 2) return null;
+    const dx = pts[1].x - pts[0].x;
+    const dy = pts[1].y - pts[0].y;
+    return Math.hypot(dx, dy);
+  };
+
+  const onPointerDown = (e) => {
+    stage.setPointerCapture?.(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1) {
+      lastSingle = { x: e.clientX, y: e.clientY };
+      lastPinchDist = null;
+    } else if (pointers.size === 2) {
+      lastSingle = null;
+      lastPinchDist = getPinchDist();
+    }
+    stage.classList.add("is-dragging");
+  };
+
+  const onPointerMove = (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1 && lastSingle) {
+      offsetX += e.clientX - lastSingle.x;
+      offsetY += e.clientY - lastSingle.y;
+      lastSingle = { x: e.clientX, y: e.clientY };
+      draw();
+    } else if (pointers.size >= 2) {
+      const dist = getPinchDist();
+      if (lastPinchDist && dist && lastPinchDist > 0) {
+        setZoom(zoom * (dist / lastPinchDist));
+      }
+      lastPinchDist = dist;
+    }
+  };
+
+  const onPointerUp = (e) => {
+    pointers.delete(e.pointerId);
+    if (pointers.size === 1) {
+      const remaining = Array.from(pointers.values())[0];
+      lastSingle = { x: remaining.x, y: remaining.y };
+      lastPinchDist = null;
+    } else if (pointers.size === 0) {
+      lastSingle = null;
+      lastPinchDist = null;
+      stage.classList.remove("is-dragging");
+    }
+  };
+
+  const onWheel = (e) => {
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.12 : -0.12;
+    setZoom(zoom + delta);
+  };
+
+  const onSliderInput = () => setZoom(slider.value);
+  const onZoomOut = () => setZoom(zoom - 0.25);
+  const onZoomIn = () => setZoom(zoom + 0.25);
+  const onReset = () => {
+    zoom = 1;
+    offsetX = 0;
+    offsetY = 0;
+    draw();
+  };
+
+  const close = () => {
+    backdrop.classList.add("hidden");
+    const sheetHidden = document.getElementById("sheetBackdrop")?.classList.contains("hidden");
+    if (sheetHidden) document.body.classList.remove("sheet-open");
+    cleanup();
+  };
+
+  const onApplyClick = () => {
+    const outCanvas = document.createElement("canvas");
+    outCanvas.width = EXPORT_SIZE;
+    outCanvas.height = EXPORT_SIZE;
+    const outCtx = outCanvas.getContext("2d");
+    const ratio = EXPORT_SIZE / STAGE_SIZE;
+    const scale = baseScale * zoom * ratio;
+    const drawW = img.width * scale;
+    const drawH = img.height * scale;
+    const dx = (EXPORT_SIZE - drawW) / 2 + offsetX * ratio;
+    const dy = (EXPORT_SIZE - drawH) / 2 + offsetY * ratio;
+    outCtx.clearRect(0, 0, EXPORT_SIZE, EXPORT_SIZE);
+    outCtx.drawImage(img, dx, dy, drawW, drawH);
+
+    let quality = 0.86;
+    let dataUrl = outCanvas.toDataURL("image/webp", quality);
+    if (!dataUrl.startsWith("data:image/webp")) {
+      dataUrl = outCanvas.toDataURL("image/jpeg", quality);
+      while (dataUrl.length > MAX_LEN && quality > 0.35) {
+        quality -= 0.1;
+        dataUrl = outCanvas.toDataURL("image/jpeg", quality);
+      }
+    } else {
+      while (dataUrl.length > MAX_LEN && quality > 0.35) {
+        quality -= 0.1;
+        dataUrl = outCanvas.toDataURL("image/webp", quality);
+      }
+    }
+    close();
+    if (onApply) onApply(dataUrl, rawDataUrl);
+  };
+
+  const onBackdropClick = (e) => {
+    if (e.target === backdrop) close();
+  };
+
+  const cleanup = () => {
+    stage.removeEventListener("pointerdown", onPointerDown);
+    stage.removeEventListener("pointermove", onPointerMove);
+    stage.removeEventListener("pointerup", onPointerUp);
+    stage.removeEventListener("pointercancel", onPointerUp);
+    stage.removeEventListener("wheel", onWheel);
+    slider.removeEventListener("input", onSliderInput);
+    zoomOutBtn?.removeEventListener("click", onZoomOut);
+    zoomInBtn?.removeEventListener("click", onZoomIn);
+    resetBtn?.removeEventListener("click", onReset);
+    cancelBtn?.removeEventListener("click", close);
+    closeBtn?.removeEventListener("click", close);
+    applyBtn?.removeEventListener("click", onApplyClick);
+    backdrop.removeEventListener("click", onBackdropClick);
+    if (activeCropCleanup === cleanup) activeCropCleanup = null;
+  };
+
+  activeCropCleanup = cleanup;
+  stage.addEventListener("pointerdown", onPointerDown);
+  stage.addEventListener("pointermove", onPointerMove);
+  stage.addEventListener("pointerup", onPointerUp);
+  stage.addEventListener("pointercancel", onPointerUp);
+  stage.addEventListener("wheel", onWheel, { passive: false });
+  slider.addEventListener("input", onSliderInput);
+  zoomOutBtn?.addEventListener("click", onZoomOut);
+  zoomInBtn?.addEventListener("click", onZoomIn);
+  resetBtn?.addEventListener("click", onReset);
+  cancelBtn?.addEventListener("click", close);
+  closeBtn?.addEventListener("click", close);
+  applyBtn?.addEventListener("click", onApplyClick);
+  backdrop.addEventListener("click", onBackdropClick);
+
+  document.body.classList.add("sheet-open");
+  backdrop.classList.remove("hidden");
+  draw();
 }
 
 function formatFullRange(startDateStr) {
@@ -520,9 +740,14 @@ async function patchEntry(memberId, day, patch) {
 function applyTheme(theme) {
   const resolved = theme === "dark" ? "dark" : "light";
   document.documentElement.setAttribute("data-theme", resolved);
+  document.documentElement.style.colorScheme = resolved;
   localStorage.setItem(STORAGE_THEME_KEY, resolved);
   const meta = document.getElementById("themeColorMeta");
   if (meta) meta.setAttribute("content", resolved === "dark" ? "#0b0e14" : "#eef2f7");
+  const statusMeta = document.getElementById("statusBarStyleMeta");
+  if (statusMeta) {
+    statusMeta.setAttribute("content", resolved === "dark" ? "black-translucent" : "default");
+  }
 }
 
 function positionTabThumb() {
@@ -536,6 +761,7 @@ function positionTabThumb() {
 
 function setView(nextView) {
   appState.view = nextView;
+  appState.customWorkoutOpen = false;
   appState.confirmClearDay = false;
   clearTimeout(appState.confirmClearTimer);
   document.querySelectorAll(".view").forEach((el) => {
@@ -659,6 +885,8 @@ function renderTodayView() {
     .join("");
 
   const mindfulDone = Boolean(entry.mindfulEating && !(entry.cheatMealUsed && stats.cheatExceeded));
+  const isCustomWorkout = Boolean(entry.workoutNote && !WORKOUT_TAGS.includes(entry.workoutNote));
+  const showCustomWorkoutRow = !isReadOnly && (appState.customWorkoutOpen || isCustomWorkout);
   const disabledAttr = isReadOnly ? "disabled" : "";
   const roClass = isReadOnly ? "is-readonly" : "";
 
@@ -758,7 +986,27 @@ function renderTodayView() {
           ${WORKOUT_TAGS.map(
             (tag) => `<button type="button" class="chip-btn ${entry.workout && entry.workoutNote === tag ? "is-active" : ""}" data-workout-tag="${tag}" ${disabledAttr}>${tag}</button>`
           ).join("")}
+          <button type="button" class="chip-btn ${(entry.workout && isCustomWorkout) || appState.customWorkoutOpen ? "is-active" : ""}" id="otherWorkoutBtn" ${disabledAttr}>Other</button>
         </div>
+        ${
+          showCustomWorkoutRow
+            ? `
+          <div class="custom-workout-row">
+            <span class="book-row-label">Other</span>
+            <input
+              type="text"
+              class="book-input"
+              id="customWorkoutInput"
+              maxlength="60"
+              placeholder="e.g. Swimming, Basketball, HIIT..."
+              value="${isCustomWorkout ? escapeHtml(entry.workoutNote) : ""}"
+              aria-label="Custom workout name"
+            />
+            <button type="button" class="soft-btn custom-workout-save" id="saveCustomWorkoutBtn">Save</button>
+          </div>
+        `
+            : ""
+        }
       </article>
 
       <!-- 2. No Alcohol -->
@@ -944,11 +1192,13 @@ function renderTodayView() {
   container.querySelector("#returnToMeBtn")?.addEventListener("click", () => {
     appState.selectedMemberId = appState.meId;
     appState.allowEditOther = false;
+    appState.customWorkoutOpen = false;
     renderAll();
   });
 
   container.querySelector("#toggleEditOtherBtn")?.addEventListener("click", () => {
     appState.allowEditOther = !appState.allowEditOther;
+    appState.customWorkoutOpen = false;
     renderTodayView();
     showToast(appState.allowEditOther ? `Editing ${member.name}'s log` : `Locked ${member.name}'s log`);
   });
@@ -956,6 +1206,7 @@ function renderTodayView() {
   container.querySelector("#prevDayBtn")?.addEventListener("click", () => {
     if (appState.selectedDay > 1) {
       appState.selectedDay -= 1;
+      appState.customWorkoutOpen = false;
       appState.confirmClearDay = false;
       clearTimeout(appState.confirmClearTimer);
       syncUrlState();
@@ -966,6 +1217,7 @@ function renderTodayView() {
   container.querySelector("#nextDayBtn")?.addEventListener("click", () => {
     if (appState.selectedDay < ch.totalDays) {
       appState.selectedDay += 1;
+      appState.customWorkoutOpen = false;
       appState.confirmClearDay = false;
       clearTimeout(appState.confirmClearTimer);
       syncUrlState();
@@ -975,6 +1227,7 @@ function renderTodayView() {
 
   container.querySelector("#jumpTodayBtn")?.addEventListener("click", () => {
     appState.selectedDay = ch.activeDay;
+    appState.customWorkoutOpen = false;
     appState.confirmClearDay = false;
     clearTimeout(appState.confirmClearTimer);
     syncUrlState();
@@ -994,6 +1247,7 @@ function renderTodayView() {
       return;
     }
     appState.confirmClearDay = false;
+    appState.customWorkoutOpen = false;
     clearTimeout(appState.confirmClearTimer);
     await patchEntry(member.id, day, {
       workout: false,
@@ -1015,6 +1269,7 @@ function renderTodayView() {
       const nextId = btn.dataset.selectMember;
       appState.selectedMemberId = nextId;
       appState.allowEditOther = false;
+      appState.customWorkoutOpen = false;
       renderAll();
     });
   });
@@ -1032,12 +1287,60 @@ function renderTodayView() {
   container.querySelectorAll("[data-workout-tag]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const tag = btn.dataset.workoutTag;
+      appState.customWorkoutOpen = false;
       patchEntry(member.id, day, {
         workout: true,
         workoutNote: entry.workoutNote === tag ? "" : tag,
       });
     });
   });
+
+  container.querySelector("#otherWorkoutBtn")?.addEventListener("click", () => {
+    if (!appState.customWorkoutOpen && !isCustomWorkout) {
+      appState.customWorkoutOpen = true;
+      renderTodayView();
+      setTimeout(() => container.querySelector("#customWorkoutInput")?.focus(), 20);
+    } else if (appState.customWorkoutOpen && !isCustomWorkout) {
+      appState.customWorkoutOpen = false;
+      renderTodayView();
+    } else {
+      const inp = container.querySelector("#customWorkoutInput");
+      inp?.focus();
+      inp?.select?.();
+    }
+  });
+
+  const customWorkoutInput = container.querySelector("#customWorkoutInput");
+  const saveCustomWorkoutBtn = container.querySelector("#saveCustomWorkoutBtn");
+  if (customWorkoutInput) {
+    let committingCustom = false;
+    const commitCustomWorkout = () => {
+      if (committingCustom) return;
+      committingCustom = true;
+      const val = customWorkoutInput.value.trim().slice(0, 60);
+      if (val && (val !== entry.workoutNote || !entry.workout)) {
+        appState.customWorkoutOpen = false;
+        patchEntry(member.id, day, { workout: true, workoutNote: val });
+      } else if (!val && isCustomWorkout) {
+        appState.customWorkoutOpen = false;
+        patchEntry(member.id, day, { workoutNote: "" });
+      } else {
+        appState.customWorkoutOpen = false;
+        renderTodayView();
+      }
+    };
+    saveCustomWorkoutBtn?.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+    });
+    saveCustomWorkoutBtn?.addEventListener("click", commitCustomWorkout);
+    customWorkoutInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        commitCustomWorkout();
+      }
+    });
+    customWorkoutInput.addEventListener("blur", commitCustomWorkout);
+  }
 
   container.querySelectorAll("[data-pages-delta]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1435,11 +1738,14 @@ function openSheet(title, subtitle, bodyHtml) {
   subEl.textContent = subtitle || "";
   subEl.classList.toggle("hidden", !subtitle);
   document.getElementById("sheetBody").innerHTML = bodyHtml;
+  document.body.classList.add("sheet-open");
   document.getElementById("sheetBackdrop").classList.remove("hidden");
 }
 
 function closeSheet() {
   document.getElementById("sheetBackdrop").classList.add("hidden");
+  const cropHidden = document.getElementById("photoCropBackdrop")?.classList.contains("hidden");
+  if (cropHidden !== false) document.body.classList.remove("sheet-open");
   appState.lastSheetTrigger?.focus?.();
   appState.lastSheetTrigger = null;
 }
@@ -1451,6 +1757,7 @@ function openIdentitySheet(isFirstRun = false) {
   let pickedAccent = findMember(pickedId)?.accent || ACCENTS[0];
   let draftName = findMember(pickedId)?.name === "You" ? "" : findMember(pickedId)?.name || "";
   let draftAvatar = findMember(pickedId)?.avatarDataUrl || null;
+  let draftRawPhoto = null;
   let draftBook = findMember(pickedId)?.currentBook || "";
 
   const renderContent = () => {
@@ -1502,7 +1809,8 @@ function openIdentitySheet(isFirstRun = false) {
                 </label>
                 ${
                   draftAvatar
-                    ? `<button type="button" class="danger-btn" id="removePhotoBtn">Remove</button>`
+                    ? `<button type="button" class="chip-btn" id="resizePhotoBtn" style="height:36px;">Resize</button>
+                       <button type="button" class="danger-btn" id="removePhotoBtn">Remove</button>`
                     : ""
                 }
               </div>
@@ -1566,19 +1874,36 @@ function openIdentitySheet(isFirstRun = false) {
       draftBook = e.target.value;
     });
 
-    body.querySelector("#onboardPhotoInput")?.addEventListener("change", async (e) => {
+    body.querySelector("#onboardPhotoInput")?.addEventListener("change", (e) => {
       const file = e.target.files?.[0];
+      e.target.value = "";
       if (!file) return;
-      try {
-        draftAvatar = await compressImageFileToDataUrl(file);
-        renderContent();
-      } catch (err) {
-        showToast(err.message);
-      }
+      openPhotoCropModal(file, {
+        accent: pickedAccent,
+        onApply(croppedDataUrl, rawDataUrl) {
+          draftAvatar = croppedDataUrl;
+          draftRawPhoto = rawDataUrl;
+          renderContent();
+        },
+      });
+    });
+
+    body.querySelector("#resizePhotoBtn")?.addEventListener("click", () => {
+      const source = draftRawPhoto || draftAvatar;
+      if (!source) return;
+      openPhotoCropModal(source, {
+        accent: pickedAccent,
+        onApply(croppedDataUrl, rawDataUrl) {
+          draftAvatar = croppedDataUrl;
+          draftRawPhoto = rawDataUrl;
+          renderContent();
+        },
+      });
     });
 
     body.querySelector("#removePhotoBtn")?.addEventListener("click", () => {
       draftAvatar = null;
+      draftRawPhoto = null;
       renderContent();
     });
 
@@ -1590,6 +1915,7 @@ function openIdentitySheet(isFirstRun = false) {
         pickedAccent = m?.accent || ACCENTS[0];
         draftName = m?.name === "You" ? "" : m?.name || "";
         draftAvatar = m?.avatarDataUrl || null;
+        draftRawPhoto = null;
         draftBook = m?.currentBook || "";
         renderContent();
       });
@@ -1600,6 +1926,7 @@ function openIdentitySheet(isFirstRun = false) {
       pickedAccent = ACCENTS[members.length % ACCENTS.length];
       draftName = "";
       draftAvatar = null;
+      draftRawPhoto = null;
       draftBook = "";
       renderContent();
       setTimeout(() => document.getElementById("onboardNameInput")?.focus(), 40);
@@ -1841,8 +2168,8 @@ function openSettingsSheet() {
             value="${escapeHtml(sheets.webhookUrl || "")}"
           />
         </div>
-        <div class="inline-row">
-          <div class="field-group" style="flex:1;">
+        <div class="sheets-secret-row">
+          <div class="field-group">
             <label class="field-label" for="sheetsSecretInput">Shared secret</label>
             <input
               type="password"
@@ -1851,7 +2178,7 @@ function openSettingsSheet() {
               placeholder="${sheets.hasSecret ? "Saved" : "Optional secret"}"
             />
           </div>
-          <div class="field-group" style="width:128px;">
+          <div class="field-group">
             <label class="field-label" for="sheetsTimeInput">Sync (${escapeHtml(shortTzLabel(ch.timeZone || "America/Chicago"))})</label>
             <input type="time" class="field-input tabular" id="sheetsTimeInput" value="${escapeHtml(sheets.endOfDayTime || "23:59")}" />
           </div>
@@ -2058,23 +2385,29 @@ function openSettingsSheet() {
   });
 
   body.querySelectorAll("[data-member-photo]").forEach((input) => {
-    input.addEventListener("change", async (e) => {
+    input.addEventListener("change", (e) => {
       const file = e.target.files?.[0];
       const id = input.dataset.memberPhoto;
+      e.target.value = "";
       if (!file) return;
-      try {
-        const dataUrl = await compressImageFileToDataUrl(file);
-        const res = await api(`/api/members/${encodeURIComponent(id)}`, {
-          method: "PATCH",
-          body: JSON.stringify({ avatarDataUrl: dataUrl }),
-        });
-        appState.data = res.state;
-        renderAll();
-        openSettingsSheet();
-        showToast("Photo updated");
-      } catch (err) {
-        showToast(err.message);
-      }
+      const member = findMember(id);
+      openPhotoCropModal(file, {
+        accent: member?.accent || "#007AFF",
+        async onApply(dataUrl) {
+          try {
+            const res = await api(`/api/members/${encodeURIComponent(id)}`, {
+              method: "PATCH",
+              body: JSON.stringify({ avatarDataUrl: dataUrl }),
+            });
+            appState.data = res.state;
+            renderAll();
+            openSettingsSheet();
+            showToast("Photo updated");
+          } catch (err) {
+            showToast(err.message);
+          }
+        },
+      });
     });
   });
 
@@ -2190,7 +2523,13 @@ function bindEvents() {
     if (e.target.id === "sheetBackdrop") closeSheet();
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !document.getElementById("sheetBackdrop").classList.contains("hidden")) {
+    if (e.key !== "Escape") return;
+    const cropBackdrop = document.getElementById("photoCropBackdrop");
+    if (cropBackdrop && !cropBackdrop.classList.contains("hidden")) {
+      document.getElementById("cropCancelBtn")?.click();
+      return;
+    }
+    if (!document.getElementById("sheetBackdrop").classList.contains("hidden")) {
       closeSheet();
     }
   });
