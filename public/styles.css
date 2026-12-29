@@ -3111,3 +3111,457 @@ html[data-theme="dark"] .workout-source-pill {
   font-weight: 700;
 }
 
+/* ============================================================
+   UX Fluidity Pack: Sticky Mini-Ring, Auto-Collapse, Day Swipe,
+   Crew Leaderboard Ranking, and 5/5 Micro-Celebrations
+   ============================================================ */
+
+/* 1. Sticky Mini-Ring in Top Bar */
+.top-bar-center {
+  position: relative;
+  justify-self: center;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+}
+
+.top-bar-center > * {
+  grid-area: 1 / 1;
+}
+
+.sticky-mini-ring {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 10px 0 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-1);
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateY(-6px) scale(0.92);
+  pointer-events: none;
+  transition: opacity 200ms ease, transform 220ms var(--ease-spring), border-color 200ms ease;
+}
+
+.sticky-mini-ring.is-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+.sticky-mini-ring.is-complete {
+  border-color: rgba(40, 205, 65, 0.44);
+  color: var(--accent-emerald-ink);
+}
+
+.top-bar.is-saving-active .sticky-mini-ring {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.top-bar.has-mini-ring .identity-pill {
+  max-width: 148px;
+}
+
+.mini-ring-svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+  flex-shrink: 0;
+  transform: rotate(-90deg);
+}
+
+/* 2. Auto-Collapsing Completed Habit Cards */
+.ticker-top.is-collapsible {
+  cursor: pointer;
+}
+
+.ticker-card.is-readonly .ticker-top.is-collapsible {
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.ticker-top-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ticker-chevron {
+  width: 16px;
+  height: 16px;
+  color: var(--ink-3);
+  transition: transform 220ms var(--ease-spring), opacity 160ms ease;
+  transform: rotate(180deg);
+  flex-shrink: 0;
+}
+
+.ticker-card.is-collapsed .ticker-chevron {
+  transform: rotate(0deg);
+}
+
+.ticker-collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition: grid-template-rows 260ms var(--ease-spring), opacity 200ms ease;
+}
+
+.ticker-collapse-inner {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+}
+
+.ticker-card {
+  transition: padding 220ms var(--ease-spring), gap 220ms var(--ease-spring);
+}
+
+.ticker-card:has(.ticker-collapse) {
+  gap: 0;
+}
+
+.ticker-card.is-collapsed {
+  gap: 0;
+  padding: 12px var(--s-4);
+}
+
+.ticker-card.is-collapsed .ticker-collapse {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ticker-card.is-collapsed .ticker-collapse-inner {
+  padding-top: 0;
+}
+
+/* 3. Hero Day Swipe Transitions */
+.hero-card {
+  touch-action: pan-y;
+  will-change: transform;
+}
+
+.hero-card.is-swiping {
+  transition: none !important;
+}
+
+@keyframes heroSlideFromRight {
+  from { opacity: 0.4; transform: translateX(18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes heroSlideFromLeft {
+  from { opacity: 0.4; transform: translateX(-18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.hero-card.slide-from-right {
+  animation: heroSlideFromRight 220ms var(--ease-spring);
+}
+
+.hero-card.slide-from-left {
+  animation: heroSlideFromLeft 220ms var(--ease-spring);
+}
+
+/* 4. Crew Leaderboard Ranking Card */
+.leaderboard-card {
+  padding: var(--pad-card);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: var(--gap-section);
+}
+
+.lb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lb-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.lb-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--r-pill);
+  background: var(--glass-bg-sub);
+  border: 1px solid var(--border-hairline);
+}
+
+.lb-seg button {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+  white-space: nowrap;
+  transition: background 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.lb-seg button.is-active {
+  background: var(--glass-bg-strong);
+  color: var(--ink-1);
+  box-shadow: var(--shadow-control);
+}
+
+.lb-podium {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.lb-podium-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 10px 6px;
+  border-radius: var(--r-sub);
+  background: var(--glass-bg-sub);
+  border: 1px solid var(--border-hairline);
+  text-align: center;
+  min-width: 0;
+  transition: transform 150ms var(--ease-spring), border-color 160ms ease;
+}
+
+.lb-podium-slot:active {
+  transform: scale(0.96);
+}
+
+.lb-podium-slot.is-me {
+  background: rgba(0, 122, 255, 0.11);
+  border-color: rgba(0, 122, 255, 0.30);
+}
+
+.lb-medal {
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.lb-medal.rank-1 { color: #d97706; }
+.lb-medal.rank-2 { color: #64748b; }
+.lb-medal.rank-3 { color: #b45309; }
+
+html[data-theme="dark"] .lb-medal.rank-1 { color: #fbbf24; }
+html[data-theme="dark"] .lb-medal.rank-2 { color: #cbd5e1; }
+html[data-theme="dark"] .lb-medal.rank-3 { color: #f59e0b; }
+
+.lb-avatar-ring {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+}
+
+.lb-avatar-ring svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.lb-avatar-core {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  overflow: hidden;
+}
+
+.lb-podium-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-1);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lb-podium-val {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ink-2);
+}
+
+.lb-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lb-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: var(--glass-bg-sub);
+  border: 1px solid var(--border-hairline);
+  text-align: left;
+  transition: transform 140ms var(--ease-spring);
+}
+
+.lb-row:active {
+  transform: scale(0.985);
+}
+
+.lb-row.is-me {
+  background: rgba(0, 122, 255, 0.11);
+  border-color: rgba(0, 122, 255, 0.30);
+}
+
+.lb-row-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.lb-rank-num {
+  width: 24px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-3);
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.lb-row-name {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--ink-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lb-row-val {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-1);
+  flex-shrink: 0;
+}
+
+.rank-pill {
+  font-size: 11px;
+  font-weight: 750;
+  padding: 2px 7px;
+  border-radius: var(--r-pill);
+  background: var(--glass-bg-sub);
+  border: 1px solid var(--border-hairline);
+  color: var(--ink-2);
+  flex-shrink: 0;
+}
+
+.rank-pill.rank-1 {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.36);
+  color: #b45309;
+}
+
+html[data-theme="dark"] .rank-pill.rank-1 {
+  color: #fbbf24;
+}
+
+/* 5. Micro-Celebrations & Tactile Check Pop */
+@keyframes checkPop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.16); }
+  100% { transform: scale(1); }
+}
+
+.check-toggle.is-pop {
+  animation: checkPop 260ms var(--ease-spring);
+}
+
+@keyframes perfectRingGlow {
+  0% { transform: scale(1); filter: drop-shadow(0 0 0 rgba(40, 205, 65, 0)); }
+  45% { transform: scale(1.06); filter: drop-shadow(0 0 14px rgba(40, 205, 65, 0.62)); }
+  100% { transform: scale(1); filter: drop-shadow(0 0 4px rgba(40, 205, 65, 0.25)); }
+}
+
+.hero-ring.is-just-completed {
+  animation: perfectRingGlow 680ms var(--ease-spring);
+}
+
+.celebrate-sparkles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.celebrate-spark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-emerald);
+  transform: translate(-50%, -50%) rotate(var(--ang)) translateY(-30px) scale(0.4);
+  opacity: 0;
+  animation: sparkBurst 720ms var(--ease-spring) forwards;
+}
+
+.celebrate-spark:nth-child(2n) {
+  background: var(--accent-azure);
+}
+
+.celebrate-spark:nth-child(3n) {
+  background: var(--accent-amber);
+}
+
+@keyframes sparkBurst {
+  0% { opacity: 1; transform: translate(-50%, -50%) rotate(var(--ang)) translateY(-24px) scale(0.9); }
+  100% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--ang)) translateY(-54px) scale(0.25); }
+}
+
+.toast.is-celebrate {
+  background: rgba(20, 122, 37, 0.94);
+  color: #ffffff;
+  border: 1px solid rgba(82, 227, 104, 0.55);
+  box-shadow: 0 14px 30px -10px rgba(40, 205, 65, 0.55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-card.slide-from-left,
+  .hero-card.slide-from-right,
+  .check-toggle.is-pop,
+  .hero-ring.is-just-completed,
+  .celebrate-spark {
+    animation: none !important;
+  }
+  .ticker-collapse,
+  .sticky-mini-ring,
+  .ticker-chevron {
+    transition: none !important;
+  }
+}
+
+

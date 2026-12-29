@@ -27,7 +27,12 @@ const STORAGE_THEME_KEY = "75soft_theme";
 const STORAGE_AUTH_TOKEN_KEY = "75soft_auth_token";
 const STORAGE_HEALTH_CONNECTED_KEY = "75soft_apple_health_connected";
 const STORAGE_API_BASE_KEY = "75soft_api_base";
+const STORAGE_AUTO_COLLAPSE_KEY = "75soft_auto_collapse";
 const DEFAULT_NATIVE_API_BASE = "https://seventy-five-soft.cloud.run";
+
+function isAutoCollapseEnabled() {
+  return localStorage.getItem(STORAGE_AUTO_COLLAPSE_KEY) !== "0";
+}
 
 const TIME_ZONES = [
   { id: "America/Chicago", label: "Central (CST / CDT)" },
@@ -103,6 +108,14 @@ const appState = {
   rawPhotoCache: {},
   saveTimer: null,
   toastTimer: null,
+  expandedCards: {},
+  crewSort: "today",
+  justCompletedKey: null,
+  justCompletedTimer: null,
+  lastPopField: null,
+  heroSlideDir: null,
+  heroObserver: null,
+  heroScrolledOut: false,
 };
 
 function syncUrlState() {
@@ -144,7 +157,10 @@ function isHealthConnected() {
 function triggerHaptic(kind = "light") {
   try {
     const haptics = window.Capacitor?.Plugins?.Haptics;
-    if (!haptics) return;
+    if (!haptics) {
+      navigator.vibrate?.(kind === "success" ? [18, 40, 24] : 10);
+      return;
+    }
     if (kind === "success") {
       haptics.notification?.({ type: "SUCCESS" });
     } else if (kind === "medium") {
@@ -699,25 +715,41 @@ function findMember(id) {
   return appState.data?.members?.find((m) => m.id === id) || null;
 }
 
-function showToast(msg) {
+function showToast(msg, { celebrate = false } = {}) {
   const el = document.getElementById("toast");
   el.textContent = msg;
+  el.classList.toggle("is-celebrate", Boolean(celebrate));
   el.classList.remove("hidden");
   clearTimeout(appState.toastTimer);
-  appState.toastTimer = setTimeout(() => el.classList.add("hidden"), 2200);
+  appState.toastTimer = setTimeout(() => {
+    el.classList.add("hidden");
+    el.classList.remove("is-celebrate");
+  }, celebrate ? 2800 : 2200);
 }
 
 function setSaveStatus(mode, text) {
   const badge = document.getElementById("saveBadge");
   const label = document.getElementById("saveBadgeText");
+  const topBar = document.querySelector(".top-bar");
+  clearTimeout(appState.saveTimer);
   badge.classList.remove("is-saving", "is-error", "is-visible");
+  topBar?.classList.remove("is-saving-active");
   label.textContent = text;
-  if (mode === "saving") badge.classList.add("is-saving", "is-visible");
-  if (mode === "error") badge.classList.add("is-error", "is-visible");
+  if (mode === "saving") {
+    badge.classList.add("is-saving", "is-visible");
+    topBar?.classList.add("is-saving-active");
+  }
+  if (mode === "error") {
+    badge.classList.add("is-error", "is-visible");
+    topBar?.classList.add("is-saving-active");
+  }
   if (mode === "saved") {
     badge.classList.add("is-visible");
-    clearTimeout(appState.saveTimer);
-    appState.saveTimer = setTimeout(() => badge.classList.remove("is-visible"), 1500);
+    topBar?.classList.add("is-saving-active");
+    appState.saveTimer = setTimeout(() => {
+      badge.classList.remove("is-visible");
+      topBar?.classList.remove("is-saving-active");
+    }, 1500);
   }
 }
 
@@ -959,6 +991,12 @@ async function patchEntry(memberId, day, patch) {
   // Optimistic local merge so rapid taps (+0.5 L, +1 pg) feel instantaneously native
   const key = `${memberId}:${day}`;
   const current = getEntry(memberId, day);
+  const week = getWeekNumber(day);
+  const limit = appState.data?.challenge?.weeklyCheatMealLimit ?? 2;
+  const weekCheatsBefore = appState.data?.entries ? getWeeklyCheatCount(memberId, week) : 0;
+  const beforeComplete = isDayComplete(current, weekCheatsBefore, limit);
+  const beforeCount = getDayTickersCount(current, weekCheatsBefore, limit);
+
   const optimistic = { ...current, ...patch };
   if ("waterLiters" in patch && !("waterDone" in patch)) {
     optimistic.waterDone = Number(patch.waterLiters) >= 3;
@@ -972,6 +1010,23 @@ async function patchEntry(memberId, day, patch) {
   }
   if (appState.data?.entries) {
     appState.data.entries[key] = optimistic;
+    const weekCheatsAfter = getWeeklyCheatCount(memberId, week);
+    const afterComplete = isDayComplete(optimistic, weekCheatsAfter, limit);
+    const afterCount = getDayTickersCount(optimistic, weekCheatsAfter, limit);
+    if (!beforeComplete && afterComplete) {
+      triggerHaptic("success");
+      appState.justCompletedKey = key;
+      clearTimeout(appState.justCompletedTimer);
+      appState.justCompletedTimer = setTimeout(() => {
+        if (appState.justCompletedKey === key) {
+          appState.justCompletedKey = null;
+          if (appState.view === "today") renderTodayView();
+        }
+      }, 1600);
+      showToast(`Day ${day} complete — 5/5!`, { celebrate: true });
+    } else if (afterCount > beforeCount) {
+      triggerHaptic("medium");
+    }
     renderAll();
   }
 
@@ -1025,6 +1080,13 @@ function setView(nextView) {
   appState.customWorkoutOpen = false;
   appState.confirmClearDay = false;
   clearTimeout(appState.confirmClearTimer);
+  if (nextView !== "today") {
+    if (appState.heroObserver) {
+      appState.heroObserver.disconnect();
+      appState.heroObserver = null;
+    }
+    appState.heroScrolledOut = false;
+  }
   document.querySelectorAll(".view").forEach((el) => {
     el.classList.toggle("is-active", el.id === `view-${nextView}`);
   });
@@ -1044,6 +1106,50 @@ function setView(nextView) {
    Rendering — Header
    ============================================================ */
 
+function updateStickyMiniRing() {
+  const btn = document.getElementById("stickyMiniRing");
+  const topBar = document.querySelector(".top-bar");
+  if (!btn || !topBar) return;
+  if (appState.view !== "today" || !appState.data || !appState.selectedDay) {
+    btn.classList.remove("is-visible", "is-complete");
+    topBar.classList.remove("has-mini-ring");
+    return;
+  }
+  const member = findMember(appState.selectedMemberId) || appState.data.members[0];
+  if (!member) {
+    btn.classList.remove("is-visible", "is-complete");
+    topBar.classList.remove("has-mini-ring");
+    return;
+  }
+  const stats = computeStatsForMember(member.id, appState.selectedDay);
+  const r = 8.5;
+  const sw = 2.8;
+  const circ = 2 * Math.PI * r;
+  const ratio = Math.min(1, Math.max(0, stats.completedCount / 5));
+  const offset = circ * (1 - ratio);
+  const strokeColor = stats.isComplete ? "var(--accent-emerald)" : "var(--accent-azure)";
+  btn.innerHTML = `
+    <svg class="mini-ring-svg" viewBox="0 0 22 22" aria-hidden="true">
+      <circle class="ring-track" cx="11" cy="11" r="${r}" style="stroke-width:${sw}" />
+      <circle
+        class="ring-progress"
+        cx="11"
+        cy="11"
+        r="${r}"
+        stroke="${strokeColor}"
+        stroke-dasharray="${circ.toFixed(2)}"
+        stroke-dashoffset="${offset.toFixed(2)}"
+        style="stroke-width:${sw}"
+      />
+    </svg>
+    <span>Day ${appState.selectedDay} · ${stats.completedCount}/5</span>
+  `;
+  btn.classList.toggle("is-complete", Boolean(stats.isComplete));
+  const show = Boolean(appState.heroScrolledOut);
+  btn.classList.toggle("is-visible", show);
+  topBar.classList.toggle("has-mini-ring", show);
+}
+
 function renderHeader() {
   const ch = appState.data.challenge;
   document.title = `${ch.title} · Day ${appState.selectedDay}`;
@@ -1056,6 +1162,7 @@ function renderHeader() {
     document.getElementById("meName").textContent = me.name;
   }
   positionTabThumb();
+  updateStickyMiniRing();
 }
 
 /* ============================================================
@@ -1400,7 +1507,7 @@ function renderTodayView() {
         : ""
     }
 
-    <div class="hero-card glass-card ${stats.isComplete ? "is-complete" : ""}">
+    <div class="hero-card glass-card ${stats.isComplete ? "is-complete" : ""} ${appState.heroSlideDir === "left" ? "slide-from-right" : appState.heroSlideDir === "right" ? "slide-from-left" : ""}">
       <div class="hero-top-row">
         <button type="button" class="step-circle" id="prevDayBtn" aria-label="Previous day" ${day <= 1 ? "disabled" : ""}>
           ${ICONS.chevronLeft}
@@ -1436,8 +1543,15 @@ function renderTodayView() {
           </div>
         </div>
 
-        <div class="hero-ring">
+        <div class="hero-ring ${appState.justCompletedKey === `${member.id}:${day}` ? "is-just-completed" : ""}">
           ${buildRingSvg(stats.completedCount, 5, 39, 96, 9.5)}
+          ${
+            appState.justCompletedKey === `${member.id}:${day}`
+              ? `<div class="celebrate-sparkles" aria-hidden="true">${[0, 45, 90, 135, 180, 225, 270, 315]
+                  .map((ang) => `<span class="celebrate-spark" style="--ang:${ang}deg"></span>`)
+                  .join("")}</div>`
+              : ""
+          }
           <div class="ring-center">
             <span class="ring-score tabular">${stats.completedCount}<span class="ring-denom">/5</span></span>
             <span class="ring-label">${stats.isComplete ? "Done" : "Today"}</span>
@@ -1450,10 +1564,30 @@ function renderTodayView() {
       ${pulseChipsHtml}
     </div>
 
+    ${(() => {
+      appState.heroSlideDir = null;
+      const autoCol = isAutoCollapseEnabled();
+      const workoutCanCol = autoCol && Boolean(entry.workout);
+      const workoutCol = workoutCanCol && !appState.expandedCards[`${member.id}:${day}:workout`];
+      const readCanCol = autoCol && readDone;
+      const readCol = readCanCol && !appState.expandedCards[`${member.id}:${day}:read`];
+      const waterCanCol = autoCol && waterDone;
+      const waterCol = waterCanCol && !appState.expandedCards[`${member.id}:${day}:water`];
+      const mindfulCanCol = autoCol && mindfulDone;
+      const mindfulCol = mindfulCanCol && !appState.expandedCards[`${member.id}:${day}:mindful`];
+      const popCls = (f) => (appState.lastPopField === f ? "is-pop" : "");
+      const chevSvg = `<svg class="ticker-chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9.5l6 6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+      const readSummary = `${Number(entry.pagesRead) || 0} / 10 pg${member.currentBook ? ` · ${member.currentBook}` : ""}`;
+      const waterSummary = `${Number(entry.waterLiters || 0).toFixed(1)} / 3.0 L`;
+      const mindfulSummary = entry.cheatMealUsed
+        ? `Cheat meal · ${stats.weekCheats}/${limit} this week`
+        : `On track · ${stats.weekCheats}/${limit} cheats`;
+
+      return `
     <div class="ticker-stack">
       <!-- 1. 45-Min Exercise -->
-      <article class="ticker-card glass-card ${roClass}" style="--tile-accent: var(--accent-coral);">
-        <div class="ticker-top">
+      <article class="ticker-card glass-card ${roClass} ${workoutCol ? "is-collapsed" : ""}" style="--tile-accent: var(--accent-coral);" data-habit-card="workout">
+        <div class="ticker-top ${workoutCanCol ? "is-collapsible" : ""}" ${workoutCanCol ? `data-collapse-card="workout" aria-expanded="${!workoutCol}"` : ""}>
           <div class="ticker-heading">
             <div class="ticker-icon">${ICONS.dumbbell}</div>
             <div>
@@ -1461,48 +1595,55 @@ function renderTodayView() {
               ${exerciseSubtitle ? `<p class="ticker-desc tabular">${escapeHtml(exerciseSubtitle)}</p>` : ""}
             </div>
           </div>
-          <button
-            type="button"
-            class="check-toggle ${entry.workout ? "is-checked" : ""}"
-            data-toggle="workout"
-            aria-label="Toggle 45-minute exercise"
-            aria-pressed="${entry.workout}"
-            ${disabledAttr}
-          >${ICONS.check}</button>
-        </div>
-        <div class="chip-row">
-          ${WORKOUT_TAGS.map((tag) => {
-            const active = workoutTypes.some((t) => t.toLowerCase() === tag.toLowerCase());
-            return `<button type="button" class="chip-btn ${active ? "is-active" : ""}" data-workout-tag="${tag}" aria-pressed="${active}" ${disabledAttr}>${tag}</button>`;
-          }).join("")}
-          ${customWorkoutTags
-            .map(
-              (tag) =>
-                `<button type="button" class="chip-btn is-active" data-remove-custom-workout="${escapeHtml(tag)}" aria-label="Remove ${escapeHtml(tag)}" ${disabledAttr}>${escapeHtml(tag)}${!isReadOnly ? `<span class="chip-custom-remove" aria-hidden="true">×</span>` : ""}</button>`
-            )
-            .join("")}
-          <button type="button" class="chip-btn ${appState.customWorkoutOpen ? "is-active" : ""}" id="otherWorkoutBtn" ${disabledAttr}>Other</button>
-        </div>
-        ${
-          showCustomWorkoutRow
-            ? `
-          <div class="custom-workout-row">
-            <span class="book-row-label">Other</span>
-            <input
-              type="text"
-              class="book-input"
-              id="customWorkoutInput"
-              maxlength="40"
-              placeholder="e.g. Swimming, Basketball, HIIT..."
-              value=""
-              aria-label="Custom workout name"
-            />
-            <button type="button" class="soft-btn custom-workout-save" id="saveCustomWorkoutBtn">Add</button>
+          <div class="ticker-top-right">
+            ${workoutCanCol ? chevSvg : ""}
+            <button
+              type="button"
+              class="check-toggle ${entry.workout ? "is-checked" : ""} ${popCls("workout")}"
+              data-toggle="workout"
+              aria-label="Toggle 45-minute exercise"
+              aria-pressed="${entry.workout}"
+              ${disabledAttr}
+            >${ICONS.check}</button>
           </div>
-        `
-            : ""
-        }
-        ${healthFooterHtml}
+        </div>
+        <div class="ticker-collapse">
+          <div class="ticker-collapse-inner">
+            <div class="chip-row">
+              ${WORKOUT_TAGS.map((tag) => {
+                const active = workoutTypes.some((t) => t.toLowerCase() === tag.toLowerCase());
+                return `<button type="button" class="chip-btn ${active ? "is-active" : ""}" data-workout-tag="${tag}" aria-pressed="${active}" ${disabledAttr}>${tag}</button>`;
+              }).join("")}
+              ${customWorkoutTags
+                .map(
+                  (tag) =>
+                    `<button type="button" class="chip-btn is-active" data-remove-custom-workout="${escapeHtml(tag)}" aria-label="Remove ${escapeHtml(tag)}" ${disabledAttr}>${escapeHtml(tag)}${!isReadOnly ? `<span class="chip-custom-remove" aria-hidden="true">×</span>` : ""}</button>`
+                )
+                .join("")}
+              <button type="button" class="chip-btn ${appState.customWorkoutOpen ? "is-active" : ""}" id="otherWorkoutBtn" ${disabledAttr}>Other</button>
+            </div>
+            ${
+              showCustomWorkoutRow
+                ? `
+              <div class="custom-workout-row">
+                <span class="book-row-label">Other</span>
+                <input
+                  type="text"
+                  class="book-input"
+                  id="customWorkoutInput"
+                  maxlength="40"
+                  placeholder="e.g. Swimming, Basketball, HIIT..."
+                  value=""
+                  aria-label="Custom workout name"
+                />
+                <button type="button" class="soft-btn custom-workout-save" id="saveCustomWorkoutBtn">Add</button>
+              </div>
+            `
+                : ""
+            }
+            ${healthFooterHtml}
+          </div>
+        </div>
       </article>
 
       <!-- 2. No Alcohol -->
@@ -1512,11 +1653,12 @@ function renderTodayView() {
             <div class="ticker-icon">${ICONS.noAlcohol}</div>
             <div>
               <h2 class="ticker-title">No Alcohol</h2>
+              ${entry.noAlcohol ? `<p class="ticker-desc">Done</p>` : ""}
             </div>
           </div>
           <button
             type="button"
-            class="check-toggle ${entry.noAlcohol ? "is-checked" : ""}"
+            class="check-toggle ${entry.noAlcohol ? "is-checked" : ""} ${popCls("noAlcohol")}"
             data-toggle="noAlcohol"
             aria-label="Toggle no alcohol"
             aria-pressed="${entry.noAlcohol}"
@@ -1526,149 +1668,173 @@ function renderTodayView() {
       </article>
 
       <!-- 3. Read 10 Pages -->
-      <article class="ticker-card glass-card ${roClass}" style="--tile-accent: var(--accent-amber);">
-        <div class="ticker-top">
+      <article class="ticker-card glass-card ${roClass} ${readCol ? "is-collapsed" : ""}" style="--tile-accent: var(--accent-amber);" data-habit-card="read">
+        <div class="ticker-top ${readCanCol ? "is-collapsible" : ""}" ${readCanCol ? `data-collapse-card="read" aria-expanded="${!readCol}"` : ""}>
           <div class="ticker-heading">
             <div class="ticker-icon">${ICONS.book}</div>
             <div>
               <h2 class="ticker-title">Read 10 Pages</h2>
+              ${readDone ? `<p class="ticker-desc tabular">${escapeHtml(readSummary)}</p>` : ""}
             </div>
           </div>
-          <button
-            type="button"
-            class="check-toggle ${readDone ? "is-checked" : ""}"
-            data-toggle="readDone"
-            aria-label="Toggle 10 pages read"
-            aria-pressed="${readDone}"
-            ${disabledAttr}
-          >${ICONS.check}</button>
-        </div>
-        <div class="meter-row">
-          <div class="big-readout tabular" id="pagesReadout">${Number(entry.pagesRead) || 0}<span>/ 10 pg</span></div>
-          <div class="ctrl-group">
-            <button type="button" class="ctrl-btn" data-pages-delta="-1" aria-label="Minus 1 page" ${disabledAttr}>−1</button>
-            <button type="button" class="ctrl-btn" data-pages-delta="1" aria-label="Plus 1 page" ${disabledAttr}>+1</button>
-            <button type="button" class="ctrl-btn is-accent" data-pages-delta="5" aria-label="Plus 5 pages" ${disabledAttr}>+5</button>
+          <div class="ticker-top-right">
+            ${readCanCol ? chevSvg : ""}
+            <button
+              type="button"
+              class="check-toggle ${readDone ? "is-checked" : ""} ${popCls("readDone")}"
+              data-toggle="readDone"
+              aria-label="Toggle 10 pages read"
+              aria-pressed="${readDone}"
+              ${disabledAttr}
+            >${ICONS.check}</button>
           </div>
         </div>
-        <div class="slider-wrap">
-          <input
-            type="range"
-            id="pagesSlider"
-            class="glass-slider"
-            min="0"
-            max="10"
-            step="1"
-            value="${Math.min(10, Number(entry.pagesRead) || 0)}"
-            style="--pct:${pagesPct}%"
-            aria-label="Pages read slider"
-            ${disabledAttr}
-          />
-        </div>
-        <div class="book-row">
-          <span class="book-row-label">Reading</span>
-          <input
-            type="text"
-            class="book-input"
-            id="currentBookInput"
-            maxlength="80"
-            placeholder="${isReadOnly ? (member.currentBook ? "" : "None") : "Book title"}"
-            value="${escapeHtml(member.currentBook || "")}"
-            aria-label="Currently reading book"
-            ${isReadOnly ? "readonly" : ""}
-          />
+        <div class="ticker-collapse">
+          <div class="ticker-collapse-inner">
+            <div class="meter-row">
+              <div class="big-readout tabular" id="pagesReadout">${Number(entry.pagesRead) || 0}<span>/ 10 pg</span></div>
+              <div class="ctrl-group">
+                <button type="button" class="ctrl-btn" data-pages-delta="-1" aria-label="Minus 1 page" ${disabledAttr}>−1</button>
+                <button type="button" class="ctrl-btn" data-pages-delta="1" aria-label="Plus 1 page" ${disabledAttr}>+1</button>
+                <button type="button" class="ctrl-btn is-accent" data-pages-delta="5" aria-label="Plus 5 pages" ${disabledAttr}>+5</button>
+              </div>
+            </div>
+            <div class="slider-wrap">
+              <input
+                type="range"
+                id="pagesSlider"
+                class="glass-slider"
+                min="0"
+                max="10"
+                step="1"
+                value="${Math.min(10, Number(entry.pagesRead) || 0)}"
+                style="--pct:${pagesPct}%"
+                aria-label="Pages read slider"
+                ${disabledAttr}
+              />
+            </div>
+            <div class="book-row">
+              <span class="book-row-label">Reading</span>
+              <input
+                type="text"
+                class="book-input"
+                id="currentBookInput"
+                maxlength="80"
+                placeholder="${isReadOnly ? (member.currentBook ? "" : "None") : "Book title"}"
+                value="${escapeHtml(member.currentBook || "")}"
+                aria-label="Currently reading book"
+                ${isReadOnly ? "readonly" : ""}
+              />
+            </div>
+          </div>
         </div>
       </article>
 
       <!-- 4. Drink 3 L Water -->
-      <article class="ticker-card glass-card ${roClass}" style="--tile-accent: var(--accent-azure);">
+      <article class="ticker-card glass-card ${roClass} ${waterCol ? "is-collapsed" : ""}" style="--tile-accent: var(--accent-azure);" data-habit-card="water">
         <div class="water-liquid" id="waterLiquid" style="height:${waterPct}%;" aria-hidden="true"></div>
-        <div class="ticker-top">
+        <div class="ticker-top ${waterCanCol ? "is-collapsible" : ""}" ${waterCanCol ? `data-collapse-card="water" aria-expanded="${!waterCol}"` : ""}>
           <div class="ticker-heading">
             <div class="ticker-icon">${ICONS.droplet}</div>
             <div>
               <h2 class="ticker-title">Drink 3 L Water</h2>
+              ${waterDone ? `<p class="ticker-desc tabular">${escapeHtml(waterSummary)}</p>` : ""}
             </div>
           </div>
-          <button
-            type="button"
-            class="check-toggle ${waterDone ? "is-checked" : ""}"
-            data-toggle="waterDone"
-            aria-label="Toggle 3 liters of water"
-            aria-pressed="${waterDone}"
-            ${disabledAttr}
-          >${ICONS.check}</button>
-        </div>
-        <div class="meter-row">
-          <div class="big-readout tabular" id="waterReadout">${Number(entry.waterLiters || 0).toFixed(1)}<span>/ 3.0 L</span></div>
-          <div class="ctrl-group">
-            <button type="button" class="ctrl-btn" data-water-delta="-0.5" aria-label="Minus 0.5 liters" ${disabledAttr}>−0.5</button>
-            <button type="button" class="ctrl-btn is-accent" data-water-delta="0.5" aria-label="Plus 0.5 liters" ${disabledAttr}>+0.5 L</button>
-            <button type="button" class="ctrl-btn" data-water-set="3" ${disabledAttr}>3 L</button>
+          <div class="ticker-top-right">
+            ${waterCanCol ? chevSvg : ""}
+            <button
+              type="button"
+              class="check-toggle ${waterDone ? "is-checked" : ""} ${popCls("waterDone")}"
+              data-toggle="waterDone"
+              aria-label="Toggle 3 liters of water"
+              aria-pressed="${waterDone}"
+              ${disabledAttr}
+            >${ICONS.check}</button>
           </div>
         </div>
-        <div class="slider-wrap">
-          <input
-            type="range"
-            id="waterSlider"
-            class="glass-slider"
-            min="0"
-            max="3"
-            step="0.25"
-            value="${Math.min(3, Number(entry.waterLiters) || 0)}"
-            style="--pct:${waterPct}%"
-            aria-label="Water liters slider"
-            ${disabledAttr}
-          />
+        <div class="ticker-collapse">
+          <div class="ticker-collapse-inner">
+            <div class="meter-row">
+              <div class="big-readout tabular" id="waterReadout">${Number(entry.waterLiters || 0).toFixed(1)}<span>/ 3.0 L</span></div>
+              <div class="ctrl-group">
+                <button type="button" class="ctrl-btn" data-water-delta="-0.5" aria-label="Minus 0.5 liters" ${disabledAttr}>−0.5</button>
+                <button type="button" class="ctrl-btn is-accent" data-water-delta="0.5" aria-label="Plus 0.5 liters" ${disabledAttr}>+0.5 L</button>
+                <button type="button" class="ctrl-btn" data-water-set="3" ${disabledAttr}>3 L</button>
+              </div>
+            </div>
+            <div class="slider-wrap">
+              <input
+                type="range"
+                id="waterSlider"
+                class="glass-slider"
+                min="0"
+                max="3"
+                step="0.25"
+                value="${Math.min(3, Number(entry.waterLiters) || 0)}"
+                style="--pct:${waterPct}%"
+                aria-label="Water liters slider"
+                ${disabledAttr}
+              />
+            </div>
+          </div>
         </div>
       </article>
 
       <!-- 5. Mindful Eating -->
-      <article class="ticker-card glass-card ${roClass}" style="--tile-accent: var(--accent-indigo);">
-        <div class="ticker-top">
+      <article class="ticker-card glass-card ${roClass} ${mindfulCol ? "is-collapsed" : ""}" style="--tile-accent: var(--accent-indigo);" data-habit-card="mindful">
+        <div class="ticker-top ${mindfulCanCol ? "is-collapsible" : ""}" ${mindfulCanCol ? `data-collapse-card="mindful" aria-expanded="${!mindfulCol}"` : ""}>
           <div class="ticker-heading">
             <div class="ticker-icon">${ICONS.leaf}</div>
             <div>
               <h2 class="ticker-title">Mindful Eating</h2>
+              ${mindfulDone ? `<p class="ticker-desc tabular">${escapeHtml(mindfulSummary)}</p>` : ""}
             </div>
           </div>
-          <button
-            type="button"
-            class="check-toggle ${entry.mindfulEating ? "is-checked" : ""}"
-            data-toggle="mindfulEating"
-            aria-label="Toggle mindful eating"
-            aria-pressed="${entry.mindfulEating}"
-            ${disabledAttr}
-          >${ICONS.check}</button>
-        </div>
-
-        <div class="cheat-box">
-          <div class="cheat-info">
-            <div class="cheat-title-line tabular">Cheat meal</div>
-            <span class="cheat-sub tabular">
-              <span class="cheat-pips">${cheatPipsHtml}</span> ${stats.weekCheats}/${limit} this week
-            </span>
+          <div class="ticker-top-right">
+            ${mindfulCanCol ? chevSvg : ""}
+            <button
+              type="button"
+              class="check-toggle ${entry.mindfulEating ? "is-checked" : ""} ${popCls("mindfulEating")}"
+              data-toggle="mindfulEating"
+              aria-label="Toggle mindful eating"
+              aria-pressed="${entry.mindfulEating}"
+              ${disabledAttr}
+            >${ICONS.check}</button>
           </div>
-          <button
-            type="button"
-            class="ios-switch ${entry.cheatMealUsed ? (stats.cheatExceeded ? "is-on is-over" : "is-on") : ""}"
-            id="cheatSwitch"
-            role="switch"
-            aria-label="Used a cheat meal today"
-            aria-checked="${entry.cheatMealUsed}"
-            ${disabledAttr}
-          >
-            <span class="switch-track" aria-hidden="true"></span>
-          </button>
         </div>
+        <div class="ticker-collapse">
+          <div class="ticker-collapse-inner">
+            <div class="cheat-box">
+              <div class="cheat-info">
+                <div class="cheat-title-line tabular">Cheat meal</div>
+                <span class="cheat-sub tabular">
+                  <span class="cheat-pips">${cheatPipsHtml}</span> ${stats.weekCheats}/${limit} this week
+                </span>
+              </div>
+              <button
+                type="button"
+                class="ios-switch ${entry.cheatMealUsed ? (stats.cheatExceeded ? "is-on is-over" : "is-on") : ""}"
+                id="cheatSwitch"
+                role="switch"
+                aria-label="Used a cheat meal today"
+                aria-checked="${entry.cheatMealUsed}"
+                ${disabledAttr}
+              >
+                <span class="switch-track" aria-hidden="true"></span>
+              </button>
+            </div>
 
-        ${
-          stats.cheatExceeded && entry.cheatMealUsed
-            ? `<div class="cheat-warning">${stats.weekCheats}/${limit} cheat meals in Week ${stats.week} — pauses today's mindful check.</div>`
-            : ""
-        }
+            ${
+              stats.cheatExceeded && entry.cheatMealUsed
+                ? `<div class="cheat-warning">${stats.weekCheats}/${limit} cheat meals in Week ${stats.week} — pauses today's mindful check.</div>`
+                : ""
+            }
+          </div>
+        </div>
       </article>
-    </div>
+    </div>`;
+    })()}
 
     <div class="note-card glass-card">
       ${ICONS.note}
@@ -1705,29 +1871,102 @@ function renderTodayView() {
     }
   };
 
-  container.querySelector("#prevDayBtn")?.addEventListener("click", () => {
-    if (appState.selectedDay > 1) {
-      appState.selectedDay -= 1;
-      appState.customWorkoutOpen = false;
-      appState.confirmClearDay = false;
-      clearTimeout(appState.confirmClearTimer);
-      syncUrlState();
-      renderAll();
-      maybeSilentSyncForDay();
-    }
-  });
+  const navigateDay = (delta) => {
+    const nextDay = Math.max(1, Math.min(ch.totalDays, appState.selectedDay + delta));
+    if (nextDay === appState.selectedDay) return;
+    appState.heroSlideDir = delta > 0 ? "left" : "right";
+    appState.selectedDay = nextDay;
+    appState.customWorkoutOpen = false;
+    appState.confirmClearDay = false;
+    clearTimeout(appState.confirmClearTimer);
+    triggerHaptic("light");
+    syncUrlState();
+    renderAll();
+    maybeSilentSyncForDay();
+  };
 
-  container.querySelector("#nextDayBtn")?.addEventListener("click", () => {
-    if (appState.selectedDay < ch.totalDays) {
-      appState.selectedDay += 1;
-      appState.customWorkoutOpen = false;
-      appState.confirmClearDay = false;
-      clearTimeout(appState.confirmClearTimer);
-      syncUrlState();
-      renderAll();
-      maybeSilentSyncForDay();
+  container.querySelector("#prevDayBtn")?.addEventListener("click", () => navigateDay(-1));
+  container.querySelector("#nextDayBtn")?.addEventListener("click", () => navigateDay(1));
+
+  // Horizontal swipe on Hero card to change day
+  const heroCardEl = container.querySelector(".hero-card");
+  if (heroCardEl) {
+    if (appState.heroObserver) {
+      appState.heroObserver.disconnect();
+      appState.heroObserver = null;
     }
-  });
+    if ("IntersectionObserver" in window) {
+      appState.heroObserver = new IntersectionObserver(
+        (entries) => {
+          const entryObs = entries[0];
+          appState.heroScrolledOut = !entryObs.isIntersecting;
+          updateStickyMiniRing();
+        },
+        { threshold: 0, rootMargin: "-64px 0px 0px 0px" }
+      );
+      appState.heroObserver.observe(heroCardEl);
+    }
+
+    let swipeStartX = 0;
+    let swipeStartY = 0;
+    let swipeLocked = false;
+    let swipeRejected = false;
+    let swipeDx = 0;
+
+    heroCardEl.addEventListener(
+      "touchstart",
+      (ev) => {
+        if (ev.touches.length !== 1 || ev.target.closest("button, input, a")) {
+          swipeRejected = true;
+          return;
+        }
+        swipeStartX = ev.touches[0].clientX;
+        swipeStartY = ev.touches[0].clientY;
+        swipeLocked = false;
+        swipeRejected = false;
+        swipeDx = 0;
+      },
+      { passive: true }
+    );
+    heroCardEl.addEventListener(
+      "touchmove",
+      (ev) => {
+        if (swipeRejected || ev.touches.length !== 1) return;
+        const dx = ev.touches[0].clientX - swipeStartX;
+        const dy = ev.touches[0].clientY - swipeStartY;
+        if (!swipeLocked) {
+          if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+            swipeLocked = true;
+            heroCardEl.classList.add("is-swiping");
+          } else if (Math.abs(dy) > 14) {
+            swipeRejected = true;
+            return;
+          } else {
+            return;
+          }
+        }
+        swipeDx = dx;
+        const clamped = Math.max(-72, Math.min(72, dx * 0.55));
+        heroCardEl.style.transform = `translateX(${clamped}px)`;
+      },
+      { passive: true }
+    );
+    const finishSwipe = () => {
+      if (!swipeLocked) return;
+      heroCardEl.classList.remove("is-swiping");
+      heroCardEl.style.transform = "";
+      const threshold = 52;
+      if (swipeDx < -threshold && appState.selectedDay < ch.totalDays) {
+        navigateDay(1);
+      } else if (swipeDx > threshold && appState.selectedDay > 1) {
+        navigateDay(-1);
+      }
+      swipeLocked = false;
+      swipeDx = 0;
+    };
+    heroCardEl.addEventListener("touchend", finishSwipe, { passive: true });
+    heroCardEl.addEventListener("touchcancel", finishSwipe, { passive: true });
+  }
 
   container.querySelector("#jumpTodayBtn")?.addEventListener("click", () => {
     appState.selectedDay = ch.activeDay;
@@ -1754,6 +1993,9 @@ function renderTodayView() {
     appState.confirmClearDay = false;
     appState.customWorkoutOpen = false;
     clearTimeout(appState.confirmClearTimer);
+    ["workout", "read", "water", "mindful"].forEach((hid) => {
+      delete appState.expandedCards[`${member.id}:${day}:${hid}`];
+    });
     await patchEntry(member.id, day, {
       workout: false,
       workoutNote: "",
@@ -1778,6 +2020,22 @@ function renderTodayView() {
       appState.allowEditOther = false;
       appState.customWorkoutOpen = false;
       renderAll();
+    });
+  });
+
+  // Expand/collapse completed habit cards (active even in read-only peek mode)
+  container.querySelectorAll("[data-collapse-card]").forEach((headerEl) => {
+    headerEl.addEventListener("click", (ev) => {
+      if (ev.target.closest(".check-toggle")) return;
+      const habitId = headerEl.dataset.collapseCard;
+      const cardKey = `${member.id}:${day}:${habitId}`;
+      const cardEl = headerEl.closest(".ticker-card");
+      const currentlyExpanded = Boolean(appState.expandedCards[cardKey]);
+      appState.expandedCards[cardKey] = !currentlyExpanded;
+      const nowCollapsed = currentlyExpanded;
+      cardEl?.classList.toggle("is-collapsed", nowCollapsed);
+      headerEl.setAttribute("aria-expanded", String(!nowCollapsed));
+      triggerHaptic("light");
     });
   });
 
@@ -1831,6 +2089,7 @@ function renderTodayView() {
       if (!Number.isFinite(nextIdx)) return;
       const prevLeft = sessionStrip ? sessionStrip.scrollLeft : 0;
       appState.workoutSessionIdx[drawerKey] = nextIdx;
+      appState.expandedCards[`${member.id}:${day}:workout`] = true;
       triggerHaptic("light");
       renderTodayView();
       const nextStrip = container.querySelector("#sessionStrip");
@@ -1865,6 +2124,9 @@ function renderTodayView() {
   container.querySelector("[data-toggle-health-drawer]")?.addEventListener("click", (e) => {
     const nextOpen = !Boolean(appState.workoutDrawerOpen[drawerKey]);
     appState.workoutDrawerOpen[drawerKey] = nextOpen;
+    if (nextOpen) {
+      appState.expandedCards[`${member.id}:${day}:workout`] = true;
+    }
     triggerHaptic("light");
     const btn = e.currentTarget;
     btn.setAttribute("aria-expanded", String(nextOpen));
@@ -1894,6 +2156,16 @@ function renderTodayView() {
     btn.addEventListener("click", () => {
       const field = btn.dataset.toggle;
       const cur = field === "readDone" ? readDone : field === "waterDone" ? waterDone : Boolean(entry[field]);
+      const habitMap = { workout: "workout", readDone: "read", waterDone: "water", mindfulEating: "mindful" };
+      if (habitMap[field] && !cur) {
+        delete appState.expandedCards[`${member.id}:${day}:${habitMap[field]}`];
+      }
+      if (!cur) {
+        appState.lastPopField = field;
+        setTimeout(() => {
+          if (appState.lastPopField === field) appState.lastPopField = null;
+        }, 320);
+      }
       triggerHaptic("light");
       patchEntry(member.id, day, { [field]: !cur });
     });
@@ -1907,6 +2179,7 @@ function renderTodayView() {
         ? workoutTypes.filter((t) => t.toLowerCase() !== tag.toLowerCase())
         : [...workoutTypes, tag];
       appState.customWorkoutOpen = false;
+      appState.expandedCards[`${member.id}:${day}:workout`] = true;
       triggerHaptic("light");
       patchEntry(member.id, day, {
         workout: nextTypes.length > 0 ? true : entry.workout,
@@ -1920,6 +2193,7 @@ function renderTodayView() {
     btn.addEventListener("click", () => {
       const target = btn.dataset.removeCustomWorkout;
       const nextTypes = workoutTypes.filter((t) => t.toLowerCase() !== target.toLowerCase());
+      appState.expandedCards[`${member.id}:${day}:workout`] = true;
       triggerHaptic("light");
       patchEntry(member.id, day, {
         workout: nextTypes.length > 0 ? true : entry.workout,
@@ -1931,6 +2205,9 @@ function renderTodayView() {
 
   container.querySelector("#otherWorkoutBtn")?.addEventListener("click", () => {
     appState.customWorkoutOpen = !appState.customWorkoutOpen;
+    if (appState.customWorkoutOpen) {
+      appState.expandedCards[`${member.id}:${day}:workout`] = true;
+    }
     renderTodayView();
     if (appState.customWorkoutOpen) {
       setTimeout(() => container.querySelector("#customWorkoutInput")?.focus(), 20);
@@ -1949,6 +2226,7 @@ function renderTodayView() {
       if (val) {
         const exists = workoutTypes.some((t) => t.toLowerCase() === val.toLowerCase());
         const nextTypes = exists ? workoutTypes : [...workoutTypes, val];
+        appState.expandedCards[`${member.id}:${day}:workout`] = true;
         triggerHaptic("light");
         patchEntry(member.id, day, {
           workout: true,
@@ -2227,11 +2505,113 @@ function renderCrewView() {
   const ch = appState.data.challenge;
   const limit = ch.weeklyCheatMealLimit ?? 2;
   const me = findMember(appState.meId);
+  const sortMode = appState.crewSort || "today";
 
-  const cards = appState.data.members
+  const ranked = appState.data.members
     .map((m) => {
       const e = getEntry(m.id, day);
       const stats = computeStatsForMember(m.id, day);
+      return { member: m, entry: e, stats };
+    })
+    .sort((a, b) => {
+      if (sortMode === "streak") {
+        return (
+          b.stats.currentStreak - a.stats.currentStreak ||
+          b.stats.completedCount - a.stats.completedCount ||
+          a.member.name.localeCompare(b.member.name)
+        );
+      }
+      if (sortMode === "days") {
+        return (
+          b.stats.perfectDays - a.stats.perfectDays ||
+          b.stats.currentStreak - a.stats.currentStreak ||
+          a.member.name.localeCompare(b.member.name)
+        );
+      }
+      return (
+        b.stats.completedCount - a.stats.completedCount ||
+        b.stats.currentStreak - a.stats.currentStreak ||
+        a.member.name.localeCompare(b.member.name)
+      );
+    });
+
+  const formatMetric = (stats) => {
+    if (sortMode === "streak") return `${stats.currentStreak}d`;
+    if (sortMode === "days") return `${stats.perfectDays}/${ch.totalDays || 75}`;
+    return `${stats.completedCount}/5`;
+  };
+
+  const podiumItems = ranked.slice(0, Math.min(3, ranked.length));
+  const restItems = ranked.slice(podiumItems.length);
+
+  const leaderboardHtml = `
+    <section class="leaderboard-card glass-card" aria-label="Crew leaderboard">
+      <div class="lb-head">
+        <h2 class="lb-title">Leaderboard</h2>
+        <div class="lb-seg" role="tablist" aria-label="Sort leaderboard">
+          <button type="button" role="tab" aria-selected="${sortMode === "today"}" class="${sortMode === "today" ? "is-active" : ""}" data-crew-sort="today">Today</button>
+          <button type="button" role="tab" aria-selected="${sortMode === "streak"}" class="${sortMode === "streak" ? "is-active" : ""}" data-crew-sort="streak">Streak</button>
+          <button type="button" role="tab" aria-selected="${sortMode === "days"}" class="${sortMode === "days" ? "is-active" : ""}" data-crew-sort="days">75 Days</button>
+        </div>
+      </div>
+
+      <div class="lb-podium">
+        ${podiumItems
+          .map(({ member: m, stats }, idx) => {
+            const rank = idx + 1;
+            const isMe = Boolean(me && me.id === m.id);
+            const circ = 2 * Math.PI * 19;
+            const offset = circ * (1 - stats.completedCount / 5);
+            const ringColor = stats.isComplete ? "var(--accent-emerald)" : m.accent;
+            return `
+              <button type="button" class="lb-podium-slot ${isMe ? "is-me" : ""}" data-inspect-member="${escapeHtml(m.id)}">
+                <span class="lb-medal rank-${rank} tabular">#${rank}</span>
+                <span class="lb-avatar-ring">
+                  <svg viewBox="0 0 44 44" aria-hidden="true">
+                    <circle cx="22" cy="22" r="19" fill="none" stroke="var(--border-hairline)" stroke-width="3" />
+                    <circle cx="22" cy="22" r="19" fill="none" stroke="${ringColor}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" />
+                  </svg>
+                  <span class="lb-avatar-core" style="background:${escapeHtml(m.accent)}">${renderAvatarInner(m)}</span>
+                </span>
+                <span class="lb-podium-name">${escapeHtml(m.name)}</span>
+                <span class="lb-podium-val tabular">${escapeHtml(formatMetric(stats))}</span>
+              </button>
+            `;
+          })
+          .join("")}
+      </div>
+
+      ${
+        restItems.length
+          ? `
+        <div class="lb-rows">
+          ${restItems
+            .map(({ member: m, stats }, idx) => {
+              const rank = podiumItems.length + idx + 1;
+              const isMe = Boolean(me && me.id === m.id);
+              return `
+                <button type="button" class="lb-row ${isMe ? "is-me" : ""}" data-inspect-member="${escapeHtml(m.id)}">
+                  <span class="lb-row-left">
+                    <span class="lb-rank-num tabular">#${rank}</span>
+                    <span class="avatar-xs" style="background:${escapeHtml(m.accent)}">${renderAvatarInner(m)}</span>
+                    <span class="lb-row-name">${escapeHtml(m.name)}</span>
+                    ${isMe ? `<span class="you-tag">You</span>` : ""}
+                  </span>
+                  <span class="lb-row-val tabular">${escapeHtml(formatMetric(stats))}</span>
+                </button>
+              `;
+            })
+            .join("")}
+        </div>
+      `
+          : ""
+      }
+    </section>
+  `;
+
+  const cards = ranked
+    .map(({ member: m, entry: e, stats }, idx) => {
+      const rank = idx + 1;
       const readOk = Boolean(e.readDone || Number(e.pagesRead) >= 10);
       const waterOk = Boolean(e.waterDone || Number(e.waterLiters) >= 3);
       const mindfulOk = Boolean(e.mindfulEating && !(e.cheatMealUsed && stats.cheatExceeded));
@@ -2252,6 +2632,7 @@ function renderCrewView() {
               <div class="avatar-md" style="background:${escapeHtml(m.accent)}">${renderAvatarInner(m)}</div>
               <div style="min-width:0;">
                 <div class="crew-name-row">
+                  <span class="rank-pill rank-${rank} tabular">#${rank}</span>
                   <span class="crew-name">${escapeHtml(m.name)}</span>
                   ${isMe ? `<span class="you-tag">You</span>` : ""}
                 </div>
@@ -2335,9 +2716,18 @@ function renderCrewView() {
       </button>
     </div>
 
+    ${leaderboardHtml}
     <div class="crew-list">${cards}</div>
     ${activitySection}
   `;
+
+  container.querySelectorAll("[data-crew-sort]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      appState.crewSort = btn.dataset.crewSort;
+      triggerHaptic("light");
+      renderCrewView();
+    });
+  });
 
   container.querySelector("#addFriendBtn")?.addEventListener("click", () => {
     openSettingsSheet(false);
@@ -2980,6 +3370,18 @@ function openSettingsSheet(preserveScroll = false) {
           <button type="button" class="${curTheme === "light" ? "is-active" : ""}" data-set-theme="light">Light Glass</button>
           <button type="button" class="${curTheme === "dark" ? "is-active" : ""}" data-set-theme="dark">Dark Glass</button>
         </div>
+        <div class="toggle-line" style="margin-top:8px;">
+          <span>Auto-collapse completed habits</span>
+          <button
+            type="button"
+            class="ios-switch ${isAutoCollapseEnabled() ? "is-on" : ""}"
+            id="autoCollapseSwitch"
+            role="switch"
+            aria-label="Auto-collapse completed habits"
+            aria-checked="${isAutoCollapseEnabled()}"
+            style="${isAutoCollapseEnabled() ? "--accent-amber: var(--accent-azure);" : ""}"
+          ><span class="switch-track"></span></button>
+        </div>
       </div>
 
       <div class="settings-section">
@@ -3200,6 +3602,18 @@ function openSettingsSheet(preserveScroll = false) {
       applyTheme(btn.dataset.setTheme);
       body.querySelectorAll("[data-set-theme]").forEach((b) => b.classList.toggle("is-active", b === btn));
     });
+  });
+
+  body.querySelector("#autoCollapseSwitch")?.addEventListener("click", (e) => {
+    const next = !isAutoCollapseEnabled();
+    localStorage.setItem(STORAGE_AUTO_COLLAPSE_KEY, next ? "1" : "0");
+    if (!next) appState.expandedCards = {};
+    const sw = e.currentTarget;
+    sw.classList.toggle("is-on", next);
+    sw.setAttribute("aria-checked", String(next));
+    sw.style.setProperty("--accent-amber", next ? "var(--accent-azure)" : "");
+    triggerHaptic("light");
+    renderAll();
   });
 
   body.querySelector("#saveChallengeBtn")?.addEventListener("click", async (e) => {
@@ -3465,6 +3879,10 @@ function bindEvents() {
   });
   document.getElementById("identityBtn").addEventListener("click", () => openIdentitySheet(false));
   document.getElementById("settingsBtn").addEventListener("click", () => openSettingsSheet(false));
+  document.getElementById("stickyMiniRing")?.addEventListener("click", () => {
+    triggerHaptic("light");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
   document.getElementById("sheetCloseBtn").addEventListener("click", closeSheet);
   const sheetBackdrop = document.getElementById("sheetBackdrop");
   const sheetBody = document.getElementById("sheetBody");
