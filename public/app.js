@@ -1234,7 +1234,6 @@ function bindPointerDragReorder({ container, itemSelector, idAttr, gap = 10, onR
   rows.forEach((el) => {
     el.addEventListener("pointerdown", (ev) => {
       if (ev.pointerType === "mouse" && ev.button !== 0) return;
-      if (ev.target.closest("button[data-reorder-step]")) return;
       ev.preventDefault();
       ev.stopPropagation();
 
@@ -2062,7 +2061,7 @@ function renderTodayView() {
 
       const stackInner = isReorder
         ? activeOrder
-            .map((hid, idx) => {
+            .map((hid) => {
               const meta = HABIT_META[hid];
               return `
                 <div class="ticker-card glass-card is-reorder-row" style="--tile-accent: ${meta.accent};" data-reorder-id="${hid}">
@@ -2070,11 +2069,7 @@ function renderTodayView() {
                     <div class="ticker-icon" style="width:34px;height:34px;border-radius:11px;">${getHabitIconSvg(hid)}</div>
                     <span class="reorder-row-title">${escapeHtml(meta.label)}</span>
                   </div>
-                  <div class="reorder-row-right">
-                    <button type="button" class="reorder-step-btn" data-reorder-step="-1" data-step-id="${hid}" ${idx === 0 ? "disabled" : ""} aria-label="Move up">↑</button>
-                    <button type="button" class="reorder-step-btn" data-reorder-step="1" data-step-id="${hid}" ${idx === activeOrder.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button>
-                    <div class="reorder-grab-handle" aria-hidden="true">${grabSvg}</div>
-                  </div>
+                  <div class="reorder-grab-handle" aria-hidden="true">${grabSvg}</div>
                 </div>
               `;
             })
@@ -2086,7 +2081,10 @@ function renderTodayView() {
     <div class="ticker-stack" id="habitReorderStack">${stackInner}</div>`;
     })()}
 
-    <div class="note-card glass-card">
+    ${
+      appState.reorderMode && !isReadOnly
+        ? ""
+        : `<div class="note-card glass-card">
       ${ICONS.note}
       <input
         type="text"
@@ -2097,7 +2095,8 @@ function renderTodayView() {
         value="${escapeHtml(entry.note || "")}"
         ${isReadOnly ? "readonly" : ""}
       />
-    </div>
+    </div>`
+    }
   `;
 
   // Bindings
@@ -2295,22 +2294,6 @@ function renderTodayView() {
   });
 
   if (appState.reorderMode && !isReadOnly) {
-    container.querySelectorAll("[data-reorder-step]").forEach((btn) => {
-      btn.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        const id = btn.dataset.stepId;
-        const dir = Number(btn.dataset.reorderStep);
-        const list = getEffectiveHabitOrder();
-        const idx = list.indexOf(id);
-        const nextIdx = idx + dir;
-        if (idx < 0 || nextIdx < 0 || nextIdx >= list.length) return;
-        const [moved] = list.splice(idx, 1);
-        list.splice(nextIdx, 0, moved);
-        triggerHaptic("light");
-        saveHabitOrder(list);
-        renderTodayView();
-      });
-    });
     bindPointerDragReorder({
       container: container.querySelector("#habitReorderStack"),
       itemSelector: "[data-reorder-id]",
