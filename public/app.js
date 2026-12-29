@@ -3707,26 +3707,6 @@ function openSettingsSheet(preserveScroll = false) {
             style="${isAutoCollapseEnabled() ? "--accent-amber: var(--accent-azure);" : ""}"
           ><span class="switch-track"></span></button>
         </div>
-        <div class="settings-drag-head">
-          <span>Habit Order</span>
-          <button type="button" class="settings-drag-reset" id="settingsResetOrderBtn">Reset</button>
-        </div>
-        <div class="settings-drag-list" id="settingsHabitOrderList">
-          ${getEffectiveHabitOrder()
-            .map((hid) => {
-              const meta = HABIT_META[hid];
-              return `
-                <div class="settings-drag-row" data-sheet-habit-id="${hid}" style="--tile-accent: ${meta.accent};">
-                  <div class="reorder-row-left">
-                    <div class="settings-drag-icon">${getHabitIconSvg(hid)}</div>
-                    <span style="font-size:13px;font-weight:600;color:var(--ink-1);">${escapeHtml(meta.label)}</span>
-                  </div>
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" style="color:var(--ink-3);flex-shrink:0;" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14"/></svg>
-                </div>
-              `;
-            })
-            .join("")}
-        </div>
       </div>
 
       <div class="settings-section">
@@ -3947,25 +3927,6 @@ function openSettingsSheet(preserveScroll = false) {
       applyTheme(btn.dataset.setTheme);
       body.querySelectorAll("[data-set-theme]").forEach((b) => b.classList.toggle("is-active", b === btn));
     });
-  });
-
-  body.querySelector("#settingsResetOrderBtn")?.addEventListener("click", () => {
-    triggerHaptic("light");
-    saveHabitOrder(null);
-    openSettingsSheet(true);
-    if (appState.view === "today") renderTodayView();
-  });
-  bindPointerDragReorder({
-    container: body.querySelector("#settingsHabitOrderList"),
-    itemSelector: "[data-sheet-habit-id]",
-    idAttr: "sheetHabitId",
-    gap: 8,
-    onReorder: (nextIds) => {
-      triggerHaptic("medium");
-      saveHabitOrder(nextIds);
-      openSettingsSheet(true);
-      if (appState.view === "today") renderTodayView();
-    },
   });
 
   body.querySelector("#autoCollapseSwitch")?.addEventListener("click", (e) => {
@@ -4252,85 +4213,118 @@ function bindEvents() {
       });
     });
 
-    let pid = null;
+    let activePid = null;
+    let rafId = null;
+    let pendingX = 0;
+    let barLeft = 0;
+    let slotW = 0;
+    let grabbedActiveTab = true;
     let startX = 0;
     let startIdx = 0;
     let startTime = 0;
-    let slotW = 0;
     let lastHoverIdx = 0;
     let didScrub = false;
+    let lastHapticAt = 0;
+
+    const clamp = (val, min, max) => Math.max(min, Math.min(max, val));
+
+    const computeRawPos = (clientX) => {
+      if (grabbedActiveTab) return startIdx * slotW + (clientX - startX);
+      return clientX - barLeft - slotW / 2;
+    };
 
     const setHover = (idx) => {
       buttons.forEach((b, i) => b.classList.toggle("is-hovered", i === idx));
     };
-    const clearHover = () => buttons.forEach((b) => b.classList.remove("is-hovered"));
 
-    bar.addEventListener("pointerdown", (ev) => {
-      if (ev.pointerType === "mouse" && ev.button !== 0) return;
-      const rect = bar.getBoundingClientRect();
-      slotW = (rect.width - 10) / 3;
-      pid = ev.pointerId;
-      startX = ev.clientX;
-      startIdx = Math.max(0, views.indexOf(appState.view));
-      startTime = performance.now();
-      lastHoverIdx = startIdx;
-      didScrub = false;
-      bar.classList.add("is-dragging");
-      thumb.classList.add("is-dragging");
-      try {
-        bar.setPointerCapture(pid);
-      } catch {
-        // Non-fatal
+    const clearHover = () => {
+      buttons.forEach((b) => b.classList.remove("is-hovered"));
+    };
+
+    const maybeTickHaptic = () => {
+      const now = performance.now();
+      if (now - lastHapticAt >= 45) {
+        lastHapticAt = now;
+        triggerHaptic("light");
       }
-    });
+    };
 
-    bar.addEventListener("pointermove", (ev) => {
-      if (ev.pointerId !== pid) return;
-      const dx = ev.clientX - startX;
-      if (Math.abs(dx) > 6) didScrub = true;
+    const applyFrame = () => {
+      rafId = null;
+      if (activePid === null) return;
+      const dx = pendingX - startX;
+      if (!didScrub && Math.abs(dx) > 6) didScrub = true;
+
       const maxPos = 2 * slotW;
-      const rawPos = startIdx * slotW + dx;
+      const rawPos = computeRawPos(pendingX);
       const damped =
         rawPos < 0 ? rawPos * 0.22 : rawPos > maxPos ? maxPos + (rawPos - maxPos) * 0.22 : rawPos;
-      positionTabThumb(damped);
+      thumb.style.transform = `translate3d(${damped.toFixed(2)}px, 0, 0) scale(1.05, 1.08)`;
 
-      const rect = bar.getBoundingClientRect();
-      const hoverIdx = Math.max(0, Math.min(2, Math.floor((ev.clientX - (rect.left + 5)) / slotW)));
       if (didScrub) {
-        setHover(hoverIdx);
+        const hoverIdx = clamp(Math.floor((pendingX - barLeft) / slotW), 0, 2);
         if (hoverIdx !== lastHoverIdx) {
           lastHoverIdx = hoverIdx;
-          triggerHaptic("light");
+          setHover(hoverIdx);
+          maybeTickHaptic();
         }
       }
-    });
+    };
 
-    const release = (ev) => {
-      if (ev.pointerId !== pid) return;
-      const dx = ev.clientX - startX;
+    const onWindowPointerMove = (ev) => {
+      if (ev.pointerId !== activePid) return;
+      pendingX = ev.clientX;
+      if (rafId === null) {
+        rafId = requestAnimationFrame(applyFrame);
+      }
+    };
+
+    const detachWindowListeners = () => {
+      window.removeEventListener("pointermove", onWindowPointerMove);
+      window.removeEventListener("pointerup", onWindowPointerUp);
+      window.removeEventListener("pointercancel", onWindowPointerCancel);
+    };
+
+    const finishDrag = (ev, cancelled = false) => {
+      if (activePid === null) return;
+      const pidToRelease = activePid;
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      const endX = ev && Number.isFinite(ev.clientX) ? ev.clientX : pendingX;
+      const dx = endX - startX;
+      if (!didScrub && Math.abs(dx) > 6) didScrub = true;
       const elapsed = performance.now() - startTime;
-      const rect = bar.getBoundingClientRect();
-      const relX = ev.clientX - (rect.left + 5);
+      const finalRawPos = computeRawPos(endX);
 
+      activePid = null;
+      detachWindowListeners();
       bar.classList.remove("is-dragging");
       thumb.classList.remove("is-dragging");
       clearHover();
       try {
-        bar.releasePointerCapture(pid);
+        if (bar.hasPointerCapture?.(pidToRelease)) {
+          bar.releasePointerCapture(pidToRelease);
+        }
       } catch {
-        // Non-fatal
+        // Non-fatal on WebKit when capture is already lost
       }
-      pid = null;
+
+      if (cancelled || slotW <= 0) {
+        positionTabThumb(null);
+        return;
+      }
 
       let targetIdx = startIdx;
       if (!didScrub) {
-        targetIdx = Math.max(0, Math.min(2, Math.floor(relX / slotW)));
+        targetIdx = clamp(Math.floor((endX - barLeft) / slotW), 0, 2);
       } else if (Math.abs(dx) >= 26 && elapsed < 320) {
-        const roundedIdx = Math.max(0, Math.min(2, Math.round((startIdx * slotW + dx) / slotW)));
-        const flickIdx = Math.max(0, Math.min(2, startIdx + (dx > 0 ? 1 : -1)));
+        const roundedIdx = clamp(Math.round(finalRawPos / slotW), 0, 2);
+        const flickIdx = clamp(startIdx + (dx > 0 ? 1 : -1), 0, 2);
         targetIdx = roundedIdx !== startIdx ? roundedIdx : flickIdx;
       } else {
-        targetIdx = Math.max(0, Math.min(2, Math.round((startIdx * slotW + dx) / slotW)));
+        targetIdx = clamp(Math.round(finalRawPos / slotW), 0, 2);
       }
 
       const nextView = views[targetIdx];
@@ -4342,9 +4336,72 @@ function bindEvents() {
       }
     };
 
-    bar.addEventListener("pointerup", release);
-    bar.addEventListener("pointercancel", release);
-    window.addEventListener("resize", () => positionTabThumb(null));
+    const onWindowPointerUp = (ev) => {
+      if (ev.pointerId !== activePid) return;
+      finishDrag(ev, false);
+    };
+
+    const onWindowPointerCancel = (ev) => {
+      if (ev.pointerId !== activePid) return;
+      finishDrag(ev, true);
+    };
+
+    bar.addEventListener("pointerdown", (ev) => {
+      if (ev.pointerType === "mouse" && ev.button !== 0) return;
+      if (activePid !== null) return; // Ignore second finger / overlapping pointer
+
+      const rect = bar.getBoundingClientRect();
+      barLeft = rect.left + 5;
+      slotW = (rect.width - 10) / 3;
+      if (slotW <= 0) return;
+
+      activePid = ev.pointerId;
+      startX = ev.clientX;
+      pendingX = ev.clientX;
+      startIdx = Math.max(0, views.indexOf(appState.view));
+      const touchedIdx = clamp(Math.floor((ev.clientX - barLeft) / slotW), 0, 2);
+      grabbedActiveTab = touchedIdx === startIdx;
+      startTime = performance.now();
+      lastHoverIdx = startIdx;
+      didScrub = false;
+
+      bar.classList.add("is-dragging");
+      thumb.classList.add("is-dragging");
+      try {
+        bar.setPointerCapture(activePid);
+      } catch {
+        // Non-fatal
+      }
+      window.addEventListener("pointermove", onWindowPointerMove);
+      window.addEventListener("pointerup", onWindowPointerUp);
+      window.addEventListener("pointercancel", onWindowPointerCancel);
+    });
+
+    // Prevent iOS Safari from hijacking a rapid horizontal scrub on the pill to scroll/bounce
+    bar.addEventListener(
+      "touchmove",
+      (ev) => {
+        if (activePid !== null) ev.preventDefault();
+      },
+      { passive: false }
+    );
+
+    // Safety nets so drag state can never freeze if iOS drops capture near the Home Indicator
+    bar.addEventListener("lostpointercapture", (ev) => {
+      if (ev.pointerId === activePid) finishDrag(ev, true);
+    });
+    window.addEventListener("blur", () => {
+      if (activePid !== null) finishDrag(null, true);
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden" && activePid !== null) {
+        finishDrag(null, true);
+      }
+    });
+    window.addEventListener("resize", () => {
+      if (activePid !== null) finishDrag(null, true);
+      else positionTabThumb(null);
+    });
   })();
   document.getElementById("identityBtn").addEventListener("click", () => openIdentitySheet(false));
   document.getElementById("settingsBtn").addEventListener("click", () => openSettingsSheet(false));

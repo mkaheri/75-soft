@@ -540,7 +540,7 @@ input:focus-visible {
   position: fixed;
   left: 50%;
   bottom: var(--safe-bottom);
-  transform: translateX(-50%);
+  transform: translate3d(-50%, 0, 0);
   z-index: 40;
   width: min(calc(100% - 32px), 360px);
   display: grid;
@@ -597,22 +597,20 @@ html[data-theme="dark"] .tab-bar::before {
   left: 5px;
   width: calc((100% - 10px) / 3);
   border-radius: var(--r-pill);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.90) 0%, rgba(255, 255, 255, 0.58) 100%);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.90) 0%, rgba(255, 255, 255, 0.62) 100%);
   border: 1px solid rgba(255, 255, 255, 0.96);
   box-shadow:
     0 6px 16px -6px rgba(15, 23, 42, 0.22),
     0 1px 3px rgba(15, 23, 42, 0.06),
     inset 0 1.4px 0.8px rgba(255, 255, 255, 1),
     inset 0 -1.5px 3px rgba(0, 122, 255, 0.10);
-  backdrop-filter: blur(18px) saturate(240%);
-  -webkit-backdrop-filter: blur(18px) saturate(240%);
   transition: transform 320ms var(--ease-spring), background 160ms ease, box-shadow 160ms ease;
   pointer-events: none;
   will-change: transform;
 }
 
 html[data-theme="dark"] .tab-thumb {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.07) 100%);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.15) 0%, rgba(255, 255, 255, 0.08) 100%);
   border-color: rgba(255, 255, 255, 0.18);
   box-shadow:
     0 6px 16px -6px rgba(0, 0, 0, 0.56),
@@ -640,7 +638,7 @@ html[data-theme="dark"] .tab-thumb::after {
 
 .tab-thumb.is-dragging {
   transition: background 140ms ease, box-shadow 140ms ease;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.64) 0%, rgba(255, 255, 255, 0.28) 100%);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.36) 100%);
   box-shadow:
     0 12px 26px -8px rgba(0, 122, 255, 0.32),
     inset 0 1.6px 1px rgba(255, 255, 255, 1),
@@ -674,10 +672,6 @@ html[data-theme="dark"] .tab-thumb.is-dragging {
 
 html[data-theme="dark"] .tab-btn {
   color: rgba(235, 241, 252, 0.72);
-}
-
-.tab-bar.is-dragging .tab-btn {
-  pointer-events: none;
 }
 
 .tab-btn.is-active,
@@ -3672,14 +3666,13 @@ html[data-theme="dark"] .rank-pill.rank-1 {
   .sticky-mini-ring,
   .ticker-chevron,
   .tab-thumb,
-  .ticker-card.is-reorder-row,
-  .settings-drag-row {
+  .ticker-card.is-reorder-row {
     transition: none !important;
   }
 }
 
 /* ============================================================
-   Habit Card Reorder Mode + Settings Habit Order List
+   Habit Card Reorder Mode (L1 Today View)
    ============================================================ */
 
 .hero-card {
@@ -3786,70 +3779,6 @@ html[data-theme="dark"] .rank-pill.rank-1 {
   flex-shrink: 0;
 }
 
-.settings-drag-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 10px;
-  margin-bottom: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink-1);
-}
-
-.settings-drag-reset {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--accent-azure);
-}
-
-.settings-drag-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  position: relative;
-}
-
-.settings-drag-row {
-  position: relative;
-  height: 46px;
-  padding: 0 10px 0 12px;
-  border-radius: 14px;
-  background: var(--glass-bg-strong);
-  border: 1px solid var(--border-hairline);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  touch-action: none;
-  cursor: grab;
-  will-change: transform;
-  transition: transform 220ms var(--ease-spring), box-shadow 180ms ease, border-color 180ms ease;
-}
-
-.settings-drag-row.is-dragging {
-  z-index: 25;
-  cursor: grabbing;
-  transition: none !important;
-  border-color: var(--accent-azure);
-  box-shadow: 0 16px 32px -12px rgba(0, 122, 255, 0.32);
-}
-
-.settings-drag-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 9px;
-  display: grid;
-  place-items: center;
-  color: var(--tile-accent);
-  background: color-mix(in srgb, var(--tile-accent) 14%, transparent);
-  flex-shrink: 0;
-}
-
-.settings-drag-icon svg {
-  width: 16px;
-  height: 16px;
-}
 
 
 
