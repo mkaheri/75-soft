@@ -603,3 +603,97 @@ test("Firestore persists per-member habitOrder across rehydration and reset, and
   ]);
 });
 
+test("Firestore hydrates V1 legacy docs lacking workoutMinutes, fourthWorkoutSlot, and feedPosts with zero data loss", async () => {
+  const db = createMockFirestore();
+  db._getCollection("challenges").set("default", {
+    version: 1,
+    title: "75 Soft",
+    subtitle: "New Year Reset",
+    startDate: "2026-12-28",
+    timeZone: "America/Chicago",
+    totalDays: 75,
+    activeDay: 1,
+    autoSyncDay: true,
+    weeklyCheatMealLimit: 2,
+  });
+  db._getCollection("members").set("m_1", {
+    id: "m_1",
+    name: "Mahir",
+    initials: "M",
+    accent: "#007AFF",
+    isHost: true,
+    currentBook: "Inspired",
+    order: 0,
+  });
+  db._getCollection("entries").set("m_1:1", {
+    memberId: "m_1",
+    day: 1,
+    workout: true,
+    noAlcohol: true,
+    pagesRead: 10,
+    readDone: true,
+    waterLiters: 3,
+    waterDone: true,
+    mindfulEating: true,
+  });
+
+  const store = await makeStore(db);
+  const state = store.getStateWithStats(1);
+  assert.equal(state.members[0].fourthWorkoutSlot, null);
+  assert.equal(state.entries["m_1:1"].workoutMinutes, 45);
+  assert.equal(state.entries["m_1:1"].workout, true);
+  assert.equal(state.statsByMember.m_1.perfectDays, 1);
+  assert.equal(state.statsByMember.m_1.currentStreak, 1);
+  assert.deepEqual(state.feedPosts, []);
+});
+
+test("Firestore persists feedPosts, likes, comments, fourthWorkoutSlot, and cascades member deletion cleanly", async () => {
+  const db = createMockFirestore();
+  const store = await makeStore(db);
+
+  await store.mutate(() => store.updateMember("m_2", { fourthWorkoutSlot: "Soccer" }));
+  const completed = await store.mutate(() =>
+    store.completeWorkout({
+      memberId: "m_1",
+      day: 1,
+      title: "Afternoon Push",
+      durationMinutes: 50,
+      totalVolume: 8400,
+      doneSets: 8,
+      exercises: [
+        { id: "bench_press", name: "Bench Press", group: "Chest", kind: "strength", best: "185×5", setsDetail: ["185×5"] },
+      ],
+    })
+  );
+  const postId = completed.post.id;
+  await store.mutate(() => store.toggleFeedLike(postId, "m_2"));
+  await store.mutate(() => store.addFeedComment(postId, { authorMemberId: "m_3", text: "Solid work!" }));
+  await store.mutate(() =>
+    store.completeWorkout({
+      memberId: "m_2",
+      day: 1,
+      title: "Friend Run",
+      durationMinutes: 30,
+      distanceMiles: 3.1,
+      exercises: [
+        { id: "outdoor_run", name: "Outdoor Run", group: "Running", kind: "running", best: "3.1 mi", setsDetail: ["3.1 mi"] },
+      ],
+    })
+  );
+
+  let reloaded = await makeStore(db);
+  assert.equal(reloaded.getState().members.find((m) => m.id === "m_2").fourthWorkoutSlot, "Soccer");
+  assert.equal(reloaded.getState().feedPosts.length, 2);
+  const saved = reloaded.getState().feedPosts.find((p) => p.id === postId);
+  assert.deepEqual(saved.likeMemberIds, ["m_2"]);
+  assert.equal(saved.comments[0].text, "Solid work!");
+
+  // Deleting m_2 removes m_2's authored post and strips m_2 from likes on m_1's post
+  await reloaded.mutate(() => reloaded.deleteMember("m_2"));
+  reloaded = await makeStore(db);
+  assert.equal(reloaded.getState().feedPosts.length, 1);
+  assert.deepEqual(reloaded.getState().feedPosts[0].likeMemberIds, []);
+  assert.equal(reloaded.getState().feedPosts[0].comments.length, 1);
+});
+
+

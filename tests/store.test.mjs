@@ -398,3 +398,80 @@ test("member habitOrder persists across reloads, sanitizes duplicates/unknowns, 
     ctx.cleanup();
   }
 });
+
+test("waterLiters preserves 0.25L snaps, fourthWorkoutSlot persists per member, and workoutMinutes hydrates legacy entries", () => {
+  const ctx = makeTempStore();
+  try {
+    ctx.store.upsertEntry("m_1", 1, { waterLiters: 2.75 });
+    ctx.store.upsertEntry("m_2", 1, { workout: true, workoutNote: "Run" });
+    ctx.store.updateMember("m_1", { fourthWorkoutSlot: "Basketball" });
+
+    const reloaded = new ChallengeStore(ctx.filePath);
+    assert.equal(reloaded.getState().entries["m_1:1"].waterLiters, 2.75);
+    assert.equal(reloaded.getState().entries["m_1:1"].waterDone, false);
+    assert.equal(reloaded.getState().entries["m_2:1"].workoutMinutes, 45);
+    assert.equal(reloaded.getState().entries["m_2:1"].workout, true);
+    assert.equal(reloaded.getState().members.find((m) => m.id === "m_1").fourthWorkoutSlot, "Basketball");
+    assert.equal(reloaded.getState().members.find((m) => m.id === "m_2").fourthWorkoutSlot, null);
+
+    reloaded.upsertEntry("m_1", 1, { waterLiters: 3.25 });
+    assert.equal(reloaded.getState().entries["m_1:1"].waterLiters, 3.25);
+    assert.equal(reloaded.getState().entries["m_1:1"].waterDone, true);
+  } finally {
+    ctx.cleanup();
+  }
+});
+
+test("completeWorkout creates feedPost, updates day entry duration sum, and supports likes/comments/delete", () => {
+  const ctx = makeTempStore();
+  try {
+    const first = ctx.store.completeWorkout({
+      memberId: "m_1",
+      day: 1,
+      title: "Morning Session",
+      durationMinutes: 25,
+      exercises: [
+        { id: "bench_press", name: "Bench Press", group: "Chest", kind: "strength", best: "135 × 10", setsDetail: ["135×10"] },
+      ],
+      doneSets: 3,
+      totalVolume: 4050,
+    });
+    assert.equal(first.entry.workoutMinutes, 25);
+    assert.equal(first.entry.workout, false);
+    assert.equal(ctx.store.getState().feedPosts.length, 1);
+
+    const second = ctx.store.completeWorkout({
+      memberId: "m_1",
+      day: 1,
+      title: "Evening Run",
+      durationMinutes: 22,
+      distanceMiles: 2.1,
+      exercises: [
+        { id: "outdoor_run", name: "Outdoor Run", group: "Running", kind: "running", best: "2.1 mi · 22 min", setsDetail: ["2.1 mi / 22m"] },
+      ],
+      doneSets: 1,
+    });
+    assert.equal(second.entry.workoutMinutes, 47);
+    assert.equal(second.entry.workout, true);
+    assert.deepEqual(second.entry.workoutTypes, ["Lift", "Run"]);
+
+    const postId = second.post.id;
+    ctx.store.toggleFeedLike(postId, "m_2");
+    ctx.store.toggleFeedLike(postId, "m_3");
+    assert.deepEqual(ctx.store.getState().feedPosts[0].likeMemberIds, ["m_3", "m_2"]);
+    ctx.store.toggleFeedLike(postId, "m_2");
+    assert.deepEqual(ctx.store.getState().feedPosts[0].likeMemberIds, ["m_3"]);
+
+    ctx.store.addFeedComment(postId, { authorMemberId: "m_4", text: "Strong finish!" });
+    const reloaded = new ChallengeStore(ctx.filePath);
+    const savedPost = reloaded.getState().feedPosts.find((p) => p.id === postId);
+    assert.equal(savedPost.comments.length, 1);
+    assert.equal(savedPost.comments[0].text, "Strong finish!");
+
+    reloaded.deleteFeedPost(postId);
+    assert.equal(reloaded.getState().feedPosts.length, 1);
+  } finally {
+    ctx.cleanup();
+  }
+});
+

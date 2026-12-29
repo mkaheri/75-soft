@@ -1,7 +1,8 @@
-const CACHE_NAME = "75soft-shell-v11";
+const CACHE_NAME = "75soft-shell-v12";
 const APP_SHELL = [
   "/",
   "/styles.css",
+  "/exercises.js",
   "/app.js",
   "/apple-touch-icon.png",
   "/icon-192.png",

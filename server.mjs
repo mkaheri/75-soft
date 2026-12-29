@@ -271,6 +271,35 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (pathname === "/api/workouts/complete" && method === "POST") {
+      const body = await readJsonBody(req);
+      sendJson(res, 201, await store.mutate(() => store.completeWorkout(body)));
+      return;
+    }
+
+    if (pathname.startsWith("/api/feed/")) {
+      const parts = pathname.split("/").filter(Boolean);
+      if (parts.length === 4 && parts[3] === "like" && method === "POST") {
+        const postId = decodeURIComponent(parts[2]);
+        const body = await readJsonBody(req);
+        sendJson(res, 200, await store.mutate(() => store.toggleFeedLike(postId, body?.memberId)));
+        return;
+      }
+      if (parts.length === 4 && parts[3] === "comments" && method === "POST") {
+        const postId = decodeURIComponent(parts[2]);
+        const body = await readJsonBody(req);
+        sendJson(res, 201, await store.mutate(() => store.addFeedComment(postId, body)));
+        return;
+      }
+      if (parts.length === 3 && method === "DELETE") {
+        const postId = decodeURIComponent(parts[2]);
+        sendJson(res, 200, await store.mutate(() => store.deleteFeedPost(postId)));
+        return;
+      }
+      sendJson(res, 400, { error: "Invalid feed route" });
+      return;
+    }
+
     if (pathname === "/api/challenge" && method === "PATCH") {
       const body = await readJsonBody(req);
       sendJson(res, 200, await store.mutate(() => store.updateChallenge(body)));

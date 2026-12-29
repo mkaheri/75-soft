@@ -2,6 +2,18 @@
    75 Soft — Mobile-First Liquid Glass PWA Client
    ============================================================ */
 
+import {
+  PINNED_WORKOUT_TAGS,
+  OTHER_WORKOUT_SUGGESTIONS,
+  EXERCISE_GROUPS,
+  GROUP_ACCENTS,
+  renderExerciseThumb,
+  EXERCISE_DATABASE,
+  findDbExercise,
+  PRESET_CATEGORIES,
+  PRESET_WORKOUTS,
+} from "./exercises.js";
+
 const ACCENTS = [
   "#007AFF",
   "#FF3B30",
@@ -28,6 +40,7 @@ const STORAGE_AUTH_TOKEN_KEY = "75soft_auth_token";
 const STORAGE_HEALTH_CONNECTED_KEY = "75soft_apple_health_connected";
 const STORAGE_API_BASE_KEY = "75soft_api_base";
 const STORAGE_AUTO_COLLAPSE_KEY = "75soft_auto_collapse";
+const STORAGE_LIVE_WORKOUT_KEY = "75soft_live_workout_v1";
 const DEFAULT_NATIVE_API_BASE = "https://seventy-five-soft.cloud.run";
 
 function isAutoCollapseEnabled() {
@@ -77,6 +90,7 @@ function formatTime12h(hhmm) {
 // Standardized 24x24 viewBox, uniform 1.85px rounded stroke optics
 const ICONS = {
   check: `<svg class="icon-20" viewBox="0 0 24 24" fill="none"><path d="M5 12.6l4.6 4.6L19 7.8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  checkSm: `<svg class="icon-16" viewBox="0 0 24 24" fill="none"><path d="M5 12.6l4.6 4.6L19 7.8" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   dumbbell: `<svg class="icon-22" viewBox="0 0 24 24" fill="none"><path d="M6.5 8.8v6.4M17.5 8.8v6.4M3.5 10.6v2.8M20.5 10.6v2.8M6.5 12h11" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"/></svg>`,
   noAlcohol: `<svg class="icon-22" viewBox="0 0 24 24" fill="none"><path d="M7.5 4h9l-.8 5.2a3.7 3.7 0 01-3.7 3.2 3.7 3.7 0 01-3.7-3.2L7.5 4zM12 12.4V20M8.5 20h7" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.5 4.5l15 15" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"/></svg>`,
   book: `<svg class="icon-22" viewBox="0 0 24 24" fill="none"><path d="M4.5 5.5A2.5 2.5 0 017 3h5v17H7a2.5 2.5 0 00-2.5 2.5V5.5zM19.5 5.5A2.5 2.5 0 0017 3h-5v17h5a2.5 2.5 0 012.5 2.5V5.5z" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round"/></svg>`,
@@ -90,11 +104,18 @@ const ICONS = {
   plus: `<svg class="icon-16" viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
   eye: `<svg class="icon-16" viewBox="0 0 24 24" fill="none"><path d="M2.8 12S6.5 6 12 6s9.2 6 9.2 6-3.7 6-9.2 6-9.2-6-9.2-6z" stroke="currentColor" stroke-width="1.85"/><circle cx="12" cy="12" r="2.6" stroke="currentColor" stroke-width="1.85"/></svg>`,
   heartSolid: `<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`,
+  thumbUpOutline: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10v11M15 5.88L14 10h5.83a2 2 0 011.92 2.56l-2.33 8A2 2 0 0117.5 22H7a2 2 0 01-2-2v-8a2 2 0 012-2h2.76a2 2 0 001.79-1.11L12 2a3.13 3.13 0 013 3.88z"/></svg>`,
+  thumbUpSolid: `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 12a2 2 0 012-2h2v12H4a2 2 0 01-2-2v-8zm6 10h9.28a2 2 0 001.94-1.51l2-7.5A2 2 0 0019.28 10.5H14.5l.67-3.44A3.1 3.1 0 0012.13 3.4a1 1 0 00-.9.56L8 10.6V22z"/></svg>`,
+  comment: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 01-2 2H8l-4 4V5a2 2 0 012-2h13a2 2 0 012 2z"/></svg>`,
+  play: `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5.2v13.6a1 1 0 001.5.86l11.2-6.8a1 1 0 000-1.72L8.5 4.34A1 1 0 007 5.2z"/></svg>`,
+  pause: `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4.5" width="4.5" height="15" rx="1.2"/><rect x="13.5" y="4.5" width="4.5" height="15" rx="1.2"/></svg>`,
+  trash: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9.5 7V4.8a1 1 0 011-1h3a1 1 0 011 1V7M6.5 7l1 12.5a1.5 1.5 0 001.5 1.4h6a1.5 1.5 0 001.5-1.4L17.5 7"/></svg>`,
   clock: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5l3 1.8"/></svg>`,
   route: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18h4a3.5 3.5 0 000-7h-1a3.5 3.5 0 010-7h4"/></svg>`,
   flame: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.8c2.6 3.5 6 6.2 6 10.6a6 6 0 11-12 0c0-2.1 1-4.1 2.4-5.7.2 1.8 1.2 2.9 2.3 3.2-.5-2.7.2-5.7 1.3-8.1z"/></svg>`,
   heartLine: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.2-5.5 3.8 11 2.5-5.5H21"/></svg>`,
   activity: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17l4.5-6 3.8 4 4.2-6L20 13"/></svg>`,
+  closeX: `<svg class="icon-16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
 };
 
 const appState = {
@@ -104,6 +125,9 @@ const appState = {
   selectedMemberId: null,
   calendarMemberId: null,
   selectedDay: null,
+  urlHadDayParam: false,
+  lastAutoActiveDay: null,
+  midnightTimer: null,
   allowEditOther: false,
   customWorkoutOpen: false,
   workoutDrawerOpen: {},
@@ -128,6 +152,16 @@ const appState = {
   heroObserver: null,
   heroScrolledOut: false,
   reorderMode: false,
+  workoutCat: "all",
+  recentSourceFilter: "all",
+  profileOverlayMemberId: null,
+  liveWorkout: null,
+  liveTickTimer: null,
+  restTimerSec: 0,
+  restTimerId: null,
+  pickerSelected: new Set(),
+  pickerGroup: "All",
+  pickerQuery: "",
 };
 
 function syncUrlState() {
@@ -141,12 +175,15 @@ function syncUrlState() {
 function readInitialUrlState() {
   const params = new URLSearchParams(window.location.search);
   const tab = params.get("tab");
-  if (tab === "today" || tab === "calendar" || tab === "crew") {
+  if (tab === "crew") {
+    appState.view = "calendar";
+  } else if (["today", "calendar", "workouts", "feed", "profile"].includes(tab)) {
     appState.view = tab;
   }
   const day = Number(params.get("day"));
   if (Number.isFinite(day) && day >= 1 && day <= 75) {
     appState.selectedDay = Math.trunc(day);
+    appState.urlHadDayParam = true;
   }
 }
 
@@ -319,10 +356,51 @@ function getWeekDayRange(week) {
   };
 }
 
+function parseLocalIso(isoStr) {
+  const [y, m, d] = String(isoStr || "").split("-").map(Number);
+  if (!y || !m || !d) {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  }
+  return new Date(y, m - 1, d);
+}
+
+function computeLocalActiveDay(startDateStr, now = new Date()) {
+  const start = parseLocalIso(startDateStr);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffDays = Math.round((today.getTime() - start.getTime()) / 86400000) + 1;
+  return Math.max(1, Math.min(75, diffDays));
+}
+
+function getEffectiveActiveDay() {
+  const ch = appState.data?.challenge;
+  if (!ch) return 1;
+  if (ch.autoSyncDay === false) return ch.activeDay || 1;
+  return computeLocalActiveDay(ch.startDate, new Date());
+}
+
+function getEntryWorkoutMinutes(entry) {
+  if (!entry) return 0;
+  if (
+    entry.workoutMinutes !== undefined &&
+    entry.workoutMinutes !== null &&
+    entry.workoutMinutes !== "" &&
+    Number.isFinite(Number(entry.workoutMinutes))
+  ) {
+    return Math.max(0, Math.min(360, Math.round(Number(entry.workoutMinutes))));
+  }
+  const sum = Array.isArray(entry.workouts)
+    ? entry.workouts.reduce((s, w) => s + (Number(w?.durationMinutes) || 0), 0)
+    : 0;
+  if (sum > 0) return Math.max(0, Math.min(360, Math.round(sum)));
+  return entry.workout ? 45 : 0;
+}
+
 function getEntry(memberId, day) {
   const raw = appState.data?.entries?.[`${memberId}:${day}`];
-  return {
+  const merged = {
     workout: false,
+    workoutMinutes: 0,
     workoutNote: "",
     workoutTypes: [],
     workouts: [],
@@ -337,6 +415,8 @@ function getEntry(memberId, day) {
     updatedAt: null,
     ...(raw || {}),
   };
+  merged.workoutMinutes = getEntryWorkoutMinutes(raw || merged);
+  return merged;
 }
 
 function getWeeklyCheatCount(memberId, week) {
@@ -350,7 +430,7 @@ function getWeeklyCheatCount(memberId, week) {
 
 function getDayTickersCount(entry, weekCheats, limit = 2) {
   let c = 0;
-  if (entry.workout) c += 1;
+  if (entry.workout || Number(entry.workoutMinutes) >= 45) c += 1;
   if (entry.noAlcohol) c += 1;
   if (entry.readDone || Number(entry.pagesRead) >= 10) c += 1;
   if (entry.waterDone || Number(entry.waterLiters) >= 3) c += 1;
@@ -359,10 +439,11 @@ function getDayTickersCount(entry, weekCheats, limit = 2) {
 }
 
 function isDayComplete(entry, weekCheats, limit = 2) {
+  const workoutOk = Boolean(entry.workout || Number(entry.workoutMinutes) >= 45);
   const readOk = Boolean(entry.readDone || Number(entry.pagesRead) >= 10);
   const waterOk = Boolean(entry.waterDone || Number(entry.waterLiters) >= 3);
   const cheatOk = !(entry.cheatMealUsed && weekCheats > limit);
-  return Boolean(entry.workout && entry.noAlcohol && readOk && waterOk && entry.mindfulEating && cheatOk);
+  return Boolean(workoutOk && entry.noAlcohol && readOk && waterOk && entry.mindfulEating && cheatOk);
 }
 
 function computeStatsForMember(memberId, upToDay) {
@@ -423,7 +504,7 @@ function computeStatsForMember(memberId, upToDay) {
     currentStreak,
     longestStreak,
     totalPages,
-    totalWater: Math.round(totalWater * 10) / 10,
+    totalWater: Math.round(totalWater * 100) / 100,
   };
 }
 
@@ -867,9 +948,59 @@ async function initApp() {
   }
 }
 
+function loadLiveWorkoutFromStorage() {
+  try {
+    const raw = localStorage.getItem(STORAGE_LIVE_WORKOUT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || !parsed.startedAtMs) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function saveLiveWorkoutToStorage(lw) {
+  try {
+    if (!lw) localStorage.removeItem(STORAGE_LIVE_WORKOUT_KEY);
+    else localStorage.setItem(STORAGE_LIVE_WORKOUT_KEY, JSON.stringify(lw));
+  } catch {}
+}
+
+function checkMidnightRollover() {
+  if (!appState.data?.challenge) return;
+  const ch = appState.data.challenge;
+  if (ch.autoSyncDay === false) return;
+  const nextAuto = computeLocalActiveDay(ch.startDate, new Date());
+  const prevAuto = appState.lastAutoActiveDay ?? nextAuto;
+  appState.lastAutoActiveDay = nextAuto;
+  if (nextAuto !== prevAuto) {
+    if (appState.selectedDay === prevAuto) {
+      appState.selectedDay = nextAuto;
+      appState.customWorkoutOpen = false;
+      appState.confirmClearDay = false;
+      syncUrlState();
+      showToast(`Welcome to Day ${nextAuto}`, { celebrate: true });
+    }
+    renderAll();
+  }
+}
+
+function scheduleMidnightRollover() {
+  clearTimeout(appState.midnightTimer);
+  const now = new Date();
+  const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
+  const ms = Math.max(1000, Math.min(24 * 60 * 60 * 1000 + 2000, nextMidnight.getTime() - now.getTime()));
+  appState.midnightTimer = setTimeout(() => {
+    checkMidnightRollover();
+    scheduleMidnightRollover();
+  }, ms);
+}
+
 async function loadState() {
   const data = await api("/api/state");
   appState.data = data;
+  appState.liveWorkout = loadLiveWorkoutFromStorage();
 
   const validMe = findMember(appState.meId);
   if (!validMe) {
@@ -879,7 +1010,14 @@ async function loadState() {
   const fallbackId = validMe ? validMe.id : data.members[0]?.id;
   if (!findMember(appState.selectedMemberId)) appState.selectedMemberId = fallbackId;
   if (!findMember(appState.calendarMemberId)) appState.calendarMemberId = fallbackId;
-  if (!appState.selectedDay) appState.selectedDay = data.challenge.activeDay;
+
+  const autoActive = getEffectiveActiveDay();
+  appState.lastAutoActiveDay = autoActive;
+  if (!appState.urlHadDayParam && !appState.selectedDay) {
+    appState.selectedDay = autoActive;
+  } else if (!appState.selectedDay) {
+    appState.selectedDay = autoActive;
+  }
 
   document.querySelectorAll(".view").forEach((el) => {
     el.classList.toggle("is-active", el.id === `view-${appState.view}`);
@@ -891,6 +1029,7 @@ async function loadState() {
     else btn.removeAttribute("aria-current");
   });
 
+  scheduleMidnightRollover();
   renderAll();
 
   if (!appState.meId) {
@@ -1078,21 +1217,32 @@ function applyTheme(theme) {
   }
 }
 
-function positionTabThumb(dragOffsetPx = null) {
+const TAB_VIEWS = ["today", "calendar", "workouts", "feed", "profile"];
+
+function positionTabThumb(dragViewOrOffset = null, dragWidthPx = null) {
   const thumb = document.getElementById("tabThumb");
   const bar = document.querySelector(".tab-bar");
-  const views = ["today", "calendar", "crew"];
-  const idx = Math.max(0, views.indexOf(appState.view));
-  if (!thumb) return;
-  if (dragOffsetPx === null) {
-    const slotW = bar ? (bar.getBoundingClientRect().width - 10) / 3 : 0;
-    if (slotW > 0) {
-      thumb.style.transform = `translate3d(${(idx * slotW).toFixed(2)}px, 0, 0)`;
-    } else {
-      thumb.style.transform = `translateX(${idx * 100}%)`;
-    }
-  } else {
-    thumb.style.transform = `translate3d(${dragOffsetPx.toFixed(2)}px, 0, 0) scale(1.06, 1.09)`;
+  if (!thumb || !bar) return;
+  const activeView = appState.view;
+  if (typeof dragViewOrOffset === "number") {
+    thumb.classList.remove("is-hidden");
+    if (dragWidthPx && dragWidthPx > 0) thumb.style.width = `${dragWidthPx.toFixed(2)}px`;
+    thumb.style.transform = `translate3d(${dragViewOrOffset.toFixed(2)}px, 0, 0) scale(1.04, 1.06)`;
+    return;
+  }
+  const targetView = typeof dragViewOrOffset === "string" ? dragViewOrOffset : activeView;
+  if (targetView === "workouts") {
+    thumb.classList.add("is-hidden");
+    return;
+  }
+  const btn = bar.querySelector(`.tab-btn[data-view="${targetView}"]`);
+  if (!btn) return;
+  const left = btn.offsetLeft;
+  const width = btn.offsetWidth;
+  if (width > 0) {
+    thumb.style.width = `${width.toFixed(2)}px`;
+    thumb.style.transform = `translate3d(${left.toFixed(2)}px, 0, 0)`;
+    thumb.classList.remove("is-hidden");
   }
 }
 
@@ -1359,10 +1509,11 @@ function renderHeader() {
 
   const me = findMember(appState.meId) || appState.data.members[0];
   if (me) {
-    const avatar = document.getElementById("meAvatar");
-    avatar.innerHTML = renderAvatarInner(me);
-    avatar.style.background = me.accent;
-    document.getElementById("meName").textContent = me.name;
+    const tabAvatar = document.getElementById("tabProfileAvatar");
+    if (tabAvatar) {
+      tabAvatar.innerHTML = renderAvatarInner(me);
+      tabAvatar.style.background = me.accent;
+    }
   }
   positionTabThumb();
   updateStickyMiniRing();
@@ -1407,10 +1558,17 @@ function renderTodayView() {
 
   const isPeekingOther = Boolean(me && member.id !== me.id);
   const isReadOnly = isPeekingOther && !appState.allowEditOther;
+  const effectiveToday = getEffectiveActiveDay();
+  const workoutMin = getEntryWorkoutMinutes(entry);
+  const exerciseDone = Boolean(entry.workout || workoutMin >= 45);
   const readDone = Boolean(entry.readDone || Number(entry.pagesRead) >= 10);
   const waterDone = Boolean(entry.waterDone || Number(entry.waterLiters) >= 3);
-  const waterPct = Math.min(100, Math.round((Number(entry.waterLiters) / 3) * 100));
-  const pagesPct = Math.min(100, Math.round((Number(entry.pagesRead) / 10) * 100));
+  const waterLitersNum = Number(entry.waterLiters) || 0;
+  const pagesReadNum = Number(entry.pagesRead) || 0;
+  const waterPct = Math.min(100, Math.round((waterLitersNum / 3) * 100));
+  const waterSliderPct = Math.min(100, Math.round((Math.min(6, waterLitersNum) / 6) * 100));
+  const pagesSliderPct = Math.min(100, Math.round((Math.min(30, pagesReadNum) / 30) * 100));
+  const workoutSliderPct = Math.min(100, Math.round((Math.min(120, workoutMin) / 120) * 100));
 
   const cheatPipsHtml = Array.from({ length: Math.max(limit, stats.weekCheats) })
     .map((_, i) => {
@@ -1457,8 +1615,15 @@ function renderTodayView() {
 
   const mindfulDone = Boolean(entry.mindfulEating && !(entry.cheatMealUsed && stats.cheatExceeded));
   const workoutTypes = getEntryWorkoutTypes(entry);
-  const customWorkoutTags = workoutTypes.filter(
-    (t) => !WORKOUT_TAGS.some((std) => std.toLowerCase() === t.toLowerCase())
+  const fourthSlot = String(member.fourthWorkoutSlot || "Pilates").trim() || "Pilates";
+  const fixedWorkoutSlots = [...PINNED_WORKOUT_TAGS];
+  if (!fixedWorkoutSlots.some((t) => t.toLowerCase() === fourthSlot.toLowerCase())) {
+    fixedWorkoutSlots.push(fourthSlot);
+  } else {
+    fixedWorkoutSlots.push("Pilates");
+  }
+  const extraWorkoutTags = workoutTypes.filter(
+    (t) => !fixedWorkoutSlots.some((std) => std.toLowerCase() === t.toLowerCase())
   );
   const selectedWorkoutSummary = formatSelectedWorkouts(workoutTypes);
   const syncedWorkouts = Array.isArray(entry.workouts) ? entry.workouts : [];
@@ -1480,17 +1645,17 @@ function renderTodayView() {
     : null;
 
   let exerciseSubtitle = "";
-  if (selectedWorkoutSummary && totalSyncedMin > 0 && totalSyncedMin < 45 && !entry.workout) {
-    exerciseSubtitle = `${selectedWorkoutSummary} · ${totalSyncedMin} / 45 min logged`;
-  } else if (selectedWorkoutSummary && totalSyncedMin > 0) {
-    exerciseSubtitle = `${selectedWorkoutSummary} · ${totalSyncedMin} min`;
+  if (selectedWorkoutSummary && workoutMin > 0 && workoutMin < 45 && !exerciseDone) {
+    exerciseSubtitle = `${selectedWorkoutSummary} · ${workoutMin} / 45 min`;
+  } else if (selectedWorkoutSummary && workoutMin > 0) {
+    exerciseSubtitle = `${selectedWorkoutSummary} · ${workoutMin} min`;
   } else if (selectedWorkoutSummary) {
     exerciseSubtitle = selectedWorkoutSummary;
-  } else if (totalSyncedMin > 0 && totalSyncedMin < 45 && !entry.workout) {
-    exerciseSubtitle = `${totalSyncedMin} / 45 min logged`;
-  } else if (totalSyncedMin > 0) {
-    exerciseSubtitle = `${totalSyncedMin} min`;
-  } else if (entry.workout) {
+  } else if (workoutMin > 0 && workoutMin < 45 && !exerciseDone) {
+    exerciseSubtitle = `${workoutMin} / 45 min`;
+  } else if (workoutMin > 0) {
+    exerciseSubtitle = `${workoutMin} min`;
+  } else if (exerciseDone) {
     exerciseSubtitle = "Done";
   }
 
@@ -1698,6 +1863,9 @@ function renderTodayView() {
           <span>${isReadOnly ? "Viewing" : "Editing"} <strong>${escapeHtml(member.name)}</strong></span>
         </div>
         <div class="peek-actions">
+          <button type="button" class="chip-btn" id="peekProfileBtn" style="height:32px;font-size:12px;">
+            Profile
+          </button>
           <button type="button" class="chip-btn" id="toggleEditOtherBtn" style="height:32px;font-size:12px;">
             ${isReadOnly ? "Edit" : "Lock"}
           </button>
@@ -1719,7 +1887,7 @@ function renderTodayView() {
           ${ICONS.chevronRight}
         </button>
         ${
-          day !== ch.activeDay
+          day !== effectiveToday
             ? `<button type="button" class="soft-btn" id="jumpTodayBtn" style="height:30px;font-size:12px;">Today</button>`
             : `<span class="week-kicker tabular">Week ${stats.week}</span>`
         }
@@ -1770,7 +1938,7 @@ function renderTodayView() {
     ${(() => {
       appState.heroSlideDir = null;
       const autoCol = isAutoCollapseEnabled();
-      const workoutCanCol = autoCol && Boolean(entry.workout);
+      const workoutCanCol = autoCol && exerciseDone;
       const workoutCol = workoutCanCol && !appState.expandedCards[`${member.id}:${day}:workout`];
       const readCanCol = autoCol && readDone;
       const readCol = readCanCol && !appState.expandedCards[`${member.id}:${day}:read`];
@@ -1780,8 +1948,8 @@ function renderTodayView() {
       const mindfulCol = mindfulCanCol && !appState.expandedCards[`${member.id}:${day}:mindful`];
       const popCls = (f) => (appState.lastPopField === f ? "is-pop" : "");
       const chevSvg = `<svg class="ticker-chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9.5l6 6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-      const readSummary = `${Number(entry.pagesRead) || 0} / 10 pg${member.currentBook ? ` · ${member.currentBook}` : ""}`;
-      const waterSummary = `${Number(entry.waterLiters || 0).toFixed(1)} / 3.0 L`;
+      const readSummary = `${pagesReadNum} / 10 pg${member.currentBook ? ` · ${member.currentBook}` : ""}`;
+      const waterSummary = `${waterLitersNum % 1 === 0 ? waterLitersNum.toFixed(1) : waterLitersNum.toFixed(2)} / 3.0 L`;
       const mindfulSummary = entry.cheatMealUsed
         ? `Cheat meal · ${stats.weekCheats}/${limit} this week`
         : `On track · ${stats.weekCheats}/${limit} cheats`;
@@ -1827,48 +1995,105 @@ function renderTodayView() {
             ${workoutCanCol ? chevSvg : ""}
             <button
               type="button"
-              class="check-toggle ${entry.workout ? "is-checked" : ""} ${popCls("workout")}"
+              class="check-toggle ${exerciseDone ? "is-checked" : ""} ${popCls("workout")}"
               data-toggle="workout"
               aria-label="Toggle 45-minute exercise"
-              aria-pressed="${entry.workout}"
+              aria-pressed="${exerciseDone}"
               ${disabledAttr}
             >${ICONS.check}</button>
           </div>
         </div>
         <div class="ticker-collapse">
           <div class="ticker-collapse-inner">
-            <div class="chip-row">
-              ${WORKOUT_TAGS.map((tag) => {
-                const active = workoutTypes.some((t) => t.toLowerCase() === tag.toLowerCase());
-                return `<button type="button" class="chip-btn ${active ? "is-active" : ""}" data-workout-tag="${tag}" aria-pressed="${active}" ${disabledAttr}>${tag}</button>`;
-              }).join("")}
-              ${customWorkoutTags
-                .map(
-                  (tag) =>
-                    `<button type="button" class="chip-btn is-active" data-remove-custom-workout="${escapeHtml(tag)}" aria-label="Remove ${escapeHtml(tag)}" ${disabledAttr}>${escapeHtml(tag)}${!isReadOnly ? `<span class="chip-custom-remove" aria-hidden="true">×</span>` : ""}</button>`
-                )
+            <div class="workout-slots-row">
+              ${fixedWorkoutSlots
+                .map((tag) => {
+                  const active = workoutTypes.some((t) => t.toLowerCase() === tag.toLowerCase());
+                  return `<button type="button" class="workout-slot-btn ${active ? "is-active" : ""}" data-workout-tag="${escapeHtml(tag)}" aria-pressed="${active}" ${disabledAttr}>${escapeHtml(tag)}</button>`;
+                })
                 .join("")}
-              <button type="button" class="chip-btn ${appState.customWorkoutOpen ? "is-active" : ""}" id="otherWorkoutBtn" ${disabledAttr}>Other</button>
+              <button type="button" class="workout-slot-btn is-other-trigger ${appState.customWorkoutOpen ? "is-active" : ""}" id="otherWorkoutBtn" ${disabledAttr}>+ Other</button>
             </div>
+            ${
+              extraWorkoutTags.length
+                ? `<div class="workout-extra-chips">
+                    ${extraWorkoutTags
+                      .map(
+                        (tag) =>
+                          `<span class="workout-extra-chip">${escapeHtml(tag)}${
+                            !isReadOnly
+                              ? `<button type="button" data-remove-custom-workout="${escapeHtml(tag)}" aria-label="Remove ${escapeHtml(tag)}">×</button>`
+                              : ""
+                          }</span>`
+                      )
+                      .join("")}
+                  </div>`
+                : ""
+            }
             ${
               showCustomWorkoutRow
                 ? `
-              <div class="custom-workout-row">
-                <span class="book-row-label">Other</span>
-                <input
-                  type="text"
-                  class="book-input"
-                  id="customWorkoutInput"
-                  maxlength="40"
-                  placeholder="e.g. Swimming, Basketball, HIIT..."
-                  value=""
-                  aria-label="Custom workout name"
-                />
-                <button type="button" class="soft-btn custom-workout-save" id="saveCustomWorkoutBtn">Add</button>
+              <div class="other-drawer">
+                <div class="other-drawer-form">
+                  <input
+                    type="text"
+                    class="field-input"
+                    id="customWorkoutInput"
+                    maxlength="32"
+                    placeholder="Replaces slot 4 (e.g. Basketball)"
+                    value=""
+                    aria-label="Custom workout name"
+                  />
+                  <button type="button" class="soft-btn custom-workout-save" id="saveCustomWorkoutBtn">Save</button>
+                </div>
+                <div class="other-suggestions">
+                  ${OTHER_WORKOUT_SUGGESTIONS.map(
+                    (s) => `<button type="button" data-suggest-workout="${escapeHtml(s)}">${escapeHtml(s)}</button>`
+                  ).join("")}
+                </div>
               </div>
             `
                 : ""
             }
+            <div class="ex-quick-row">
+              <div class="ex-quick-steppers">
+                <button type="button" class="ctrl-btn" data-workout-min-delta="-5" aria-label="Minus 5 minutes" ${disabledAttr}>−5</button>
+                <input
+                  type="number"
+                  class="ex-min-input tabular"
+                  id="workoutMinInput"
+                  min="0"
+                  max="360"
+                  value="${workoutMin}"
+                  aria-label="Workout minutes"
+                  ${disabledAttr}
+                />
+                <button type="button" class="ctrl-btn" data-workout-min-delta="5" aria-label="Plus 5 minutes" ${disabledAttr}>+5</button>
+                <button type="button" class="ctrl-btn is-accent" data-workout-min-set="45" ${disabledAttr}>45m</button>
+              </div>
+              <span class="ex-target-note tabular ${workoutMin >= 45 ? "is-met" : ""}" id="workoutMinNote">${
+                workoutMin >= 45 ? `${workoutMin}m ✓` : `${workoutMin} / 45m`
+              }</span>
+            </div>
+            <div class="slider-wrap">
+              <input
+                type="range"
+                id="workoutMinSlider"
+                class="glass-slider"
+                min="0"
+                max="120"
+                step="1"
+                value="${Math.min(120, workoutMin)}"
+                style="--pct:${workoutSliderPct}%"
+                aria-label="Workout minutes slider"
+                ${disabledAttr}
+              />
+              <div class="snap-ticks-row">
+                <button type="button" class="snap-tick-btn is-start" data-workout-min-set="0" ${disabledAttr}>0m</button>
+                <button type="button" class="snap-tick-btn is-target" style="left:37.5%" data-workout-min-set="45" ${disabledAttr}>45m min</button>
+                <button type="button" class="snap-tick-btn is-end" data-workout-min-set="120" ${disabledAttr}>120m+</button>
+              </div>
+            </div>
             ${healthFooterHtml}
           </div>
         </div>
@@ -1918,11 +2143,12 @@ function renderTodayView() {
         <div class="ticker-collapse">
           <div class="ticker-collapse-inner">
             <div class="meter-row">
-              <div class="big-readout tabular" id="pagesReadout">${Number(entry.pagesRead) || 0}<span>/ 10 pg</span></div>
+              <div class="big-readout tabular" id="pagesReadout">${pagesReadNum}<span>/ 10 pg</span></div>
               <div class="ctrl-group">
                 <button type="button" class="ctrl-btn" data-pages-delta="-1" aria-label="Minus 1 page" ${disabledAttr}>−1</button>
                 <button type="button" class="ctrl-btn" data-pages-delta="1" aria-label="Plus 1 page" ${disabledAttr}>+1</button>
                 <button type="button" class="ctrl-btn is-accent" data-pages-delta="5" aria-label="Plus 5 pages" ${disabledAttr}>+5</button>
+                <button type="button" class="ctrl-btn" data-pages-set="10" ${disabledAttr}>10</button>
               </div>
             </div>
             <div class="slider-wrap">
@@ -1931,19 +2157,24 @@ function renderTodayView() {
                 id="pagesSlider"
                 class="glass-slider"
                 min="0"
-                max="10"
+                max="30"
                 step="1"
-                value="${Math.min(10, Number(entry.pagesRead) || 0)}"
-                style="--pct:${pagesPct}%"
+                value="${Math.min(30, pagesReadNum)}"
+                style="--pct:${pagesSliderPct}%"
                 aria-label="Pages read slider"
                 ${disabledAttr}
               />
+              <div class="snap-ticks-row">
+                <button type="button" class="snap-tick-btn is-start" data-pages-set="0" ${disabledAttr}>0p</button>
+                <button type="button" class="snap-tick-btn is-target" style="left:33.33%" data-pages-set="10" ${disabledAttr}>10p min</button>
+                <button type="button" class="snap-tick-btn is-end" data-pages-set="30" ${disabledAttr}>30p+</button>
+              </div>
             </div>
-            <div class="book-row">
+            <div class="inline-book-row">
               <span class="book-row-label">Reading</span>
               <input
                 type="text"
-                class="book-input"
+                class="field-input"
                 id="currentBookInput"
                 maxlength="80"
                 placeholder="${isReadOnly ? (member.currentBook ? "" : "None") : "Book title"}"
@@ -1981,9 +2212,9 @@ function renderTodayView() {
         <div class="ticker-collapse">
           <div class="ticker-collapse-inner">
             <div class="meter-row">
-              <div class="big-readout tabular" id="waterReadout">${Number(entry.waterLiters || 0).toFixed(1)}<span>/ 3.0 L</span></div>
+              <div class="big-readout tabular" id="waterReadout">${waterLitersNum % 1 === 0 ? waterLitersNum.toFixed(1) : waterLitersNum.toFixed(2)}<span>/ 3.0 L</span></div>
               <div class="ctrl-group">
-                <button type="button" class="ctrl-btn" data-water-delta="-0.5" aria-label="Minus 0.5 liters" ${disabledAttr}>−0.5</button>
+                <button type="button" class="ctrl-btn" data-water-delta="-0.25" aria-label="Minus 0.25 liters" ${disabledAttr}>−0.25</button>
                 <button type="button" class="ctrl-btn is-accent" data-water-delta="0.5" aria-label="Plus 0.5 liters" ${disabledAttr}>+0.5 L</button>
                 <button type="button" class="ctrl-btn" data-water-set="3" ${disabledAttr}>3 L</button>
               </div>
@@ -1994,13 +2225,18 @@ function renderTodayView() {
                 id="waterSlider"
                 class="glass-slider"
                 min="0"
-                max="3"
+                max="6"
                 step="0.25"
-                value="${Math.min(3, Number(entry.waterLiters) || 0)}"
-                style="--pct:${waterPct}%"
+                value="${Math.min(6, waterLitersNum)}"
+                style="--pct:${waterSliderPct}%"
                 aria-label="Water liters slider"
                 ${disabledAttr}
               />
+              <div class="snap-ticks-row">
+                <button type="button" class="snap-tick-btn is-start" data-water-set="0" ${disabledAttr}>0 L</button>
+                <button type="button" class="snap-tick-btn is-target" style="left:50%" data-water-set="3" ${disabledAttr}>3 L min</button>
+                <button type="button" class="snap-tick-btn is-end" data-water-set="6" ${disabledAttr}>6 L+</button>
+              </div>
             </div>
           </div>
         </div>
@@ -2100,6 +2336,10 @@ function renderTodayView() {
   `;
 
   // Bindings
+  container.querySelector("#peekProfileBtn")?.addEventListener("click", () => {
+    openProfileOverlay(member.id);
+  });
+
   container.querySelector("#returnToMeBtn")?.addEventListener("click", () => {
     appState.selectedMemberId = appState.meId;
     appState.allowEditOther = false;
@@ -2219,7 +2459,7 @@ function renderTodayView() {
   }
 
   container.querySelector("#jumpTodayBtn")?.addEventListener("click", () => {
-    appState.selectedDay = ch.activeDay;
+    appState.selectedDay = getEffectiveActiveDay();
     appState.customWorkoutOpen = false;
     appState.confirmClearDay = false;
     clearTimeout(appState.confirmClearTimer);
@@ -2248,6 +2488,7 @@ function renderTodayView() {
     });
     await patchEntry(member.id, day, {
       workout: false,
+      workoutMinutes: 0,
       workoutNote: "",
       workoutTypes: [],
       workouts: [],
@@ -2480,7 +2721,14 @@ function renderTodayView() {
   container.querySelectorAll("[data-toggle]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const field = btn.dataset.toggle;
-      const cur = field === "readDone" ? readDone : field === "waterDone" ? waterDone : Boolean(entry[field]);
+      const cur =
+        field === "workout"
+          ? exerciseDone
+          : field === "readDone"
+          ? readDone
+          : field === "waterDone"
+          ? waterDone
+          : Boolean(entry[field]);
       const habitMap = { workout: "workout", readDone: "read", waterDone: "water", mindfulEating: "mindful" };
       if (habitMap[field] && !cur) {
         delete appState.expandedCards[`${member.id}:${day}:${habitMap[field]}`];
@@ -2507,7 +2755,7 @@ function renderTodayView() {
       appState.expandedCards[`${member.id}:${day}:workout`] = true;
       triggerHaptic("light");
       patchEntry(member.id, day, {
-        workout: nextTypes.length > 0 ? true : entry.workout,
+        workout: nextTypes.length > 0 ? true : exerciseDone,
         workoutTypes: nextTypes,
         workoutNote: nextTypes.join(" + ").slice(0, 160),
       });
@@ -2521,12 +2769,42 @@ function renderTodayView() {
       appState.expandedCards[`${member.id}:${day}:workout`] = true;
       triggerHaptic("light");
       patchEntry(member.id, day, {
-        workout: nextTypes.length > 0 ? true : entry.workout,
+        workout: nextTypes.length > 0 ? true : exerciseDone,
         workoutTypes: nextTypes,
         workoutNote: nextTypes.join(" + ").slice(0, 160),
       });
     });
   });
+
+  const commitFourthSlotWorkout = async (rawVal) => {
+    const val = String(rawVal || "").trim().slice(0, 32);
+    appState.customWorkoutOpen = false;
+    if (!val) {
+      renderTodayView();
+      return;
+    }
+    const isPinned = PINNED_WORKOUT_TAGS.some((t) => t.toLowerCase() === val.toLowerCase());
+    if (!isPinned) {
+      try {
+        const res = await api(`/api/members/${encodeURIComponent(member.id)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ fourthWorkoutSlot: val }),
+        });
+        if (res?.state) appState.data = res.state;
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+    const exists = workoutTypes.some((t) => t.toLowerCase() === val.toLowerCase());
+    const nextTypes = exists ? workoutTypes : [...workoutTypes, val];
+    appState.expandedCards[`${member.id}:${day}:workout`] = true;
+    triggerHaptic("light");
+    await patchEntry(member.id, day, {
+      workout: true,
+      workoutTypes: nextTypes,
+      workoutNote: nextTypes.join(" + ").slice(0, 160),
+    });
+  };
 
   container.querySelector("#otherWorkoutBtn")?.addEventListener("click", () => {
     appState.customWorkoutOpen = !appState.customWorkoutOpen;
@@ -2539,40 +2817,74 @@ function renderTodayView() {
     }
   });
 
+  container.querySelectorAll("[data-suggest-workout]").forEach((btn) => {
+    btn.addEventListener("click", () => commitFourthSlotWorkout(btn.dataset.suggestWorkout));
+  });
+
   const customWorkoutInput = container.querySelector("#customWorkoutInput");
   const saveCustomWorkoutBtn = container.querySelector("#saveCustomWorkoutBtn");
   if (customWorkoutInput) {
     let committingCustom = false;
-    const commitCustomWorkout = () => {
+    const handleSave = () => {
       if (committingCustom) return;
       committingCustom = true;
-      const val = customWorkoutInput.value.trim().slice(0, 40);
-      appState.customWorkoutOpen = false;
-      if (val) {
-        const exists = workoutTypes.some((t) => t.toLowerCase() === val.toLowerCase());
-        const nextTypes = exists ? workoutTypes : [...workoutTypes, val];
-        appState.expandedCards[`${member.id}:${day}:workout`] = true;
-        triggerHaptic("light");
-        patchEntry(member.id, day, {
-          workout: true,
-          workoutTypes: nextTypes,
-          workoutNote: nextTypes.join(" + ").slice(0, 160),
-        });
-      } else {
-        renderTodayView();
-      }
+      commitFourthSlotWorkout(customWorkoutInput.value);
     };
-    saveCustomWorkoutBtn?.addEventListener("mousedown", (e) => {
-      e.preventDefault();
-    });
-    saveCustomWorkoutBtn?.addEventListener("click", commitCustomWorkout);
+    saveCustomWorkoutBtn?.addEventListener("mousedown", (e) => e.preventDefault());
+    saveCustomWorkoutBtn?.addEventListener("click", handleSave);
     customWorkoutInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
-        commitCustomWorkout();
+        handleSave();
       }
     });
-    customWorkoutInput.addEventListener("blur", commitCustomWorkout);
+  }
+
+  // Flexible Exercise Duration controls (0–120m snap slider + steppers + direct input)
+  const commitWorkoutMin = (raw) => {
+    const val = Math.max(0, Math.min(360, Math.round(Number(raw) || 0)));
+    appState.expandedCards[`${member.id}:${day}:workout`] = true;
+    patchEntry(member.id, day, { workoutMinutes: val });
+  };
+  container.querySelectorAll("[data-workout-min-delta]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      commitWorkoutMin(workoutMin + Number(btn.dataset.workoutMinDelta));
+    });
+  });
+  container.querySelectorAll("[data-workout-min-set]").forEach((btn) => {
+    btn.addEventListener("click", () => commitWorkoutMin(btn.dataset.workoutMinSet));
+  });
+  const workoutMinInput = container.querySelector("#workoutMinInput");
+  if (workoutMinInput) {
+    workoutMinInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") workoutMinInput.blur();
+    });
+    workoutMinInput.addEventListener("blur", () => {
+      const next = Math.max(0, Math.min(360, Math.round(Number(workoutMinInput.value) || 0)));
+      if (next !== workoutMin) commitWorkoutMin(next);
+    });
+  }
+  const workoutMinSlider = container.querySelector("#workoutMinSlider");
+  if (workoutMinSlider) {
+    workoutMinSlider.addEventListener("input", () => {
+      let val = Number(workoutMinSlider.value);
+      if (Math.abs(val - 45) <= 3) {
+        val = 45;
+        workoutMinSlider.value = "45";
+      }
+      workoutMinSlider.style.setProperty("--pct", `${Math.min(100, Math.round((val / 120) * 100))}%`);
+      if (workoutMinInput) workoutMinInput.value = String(val);
+      const noteEl = container.querySelector("#workoutMinNote");
+      if (noteEl) {
+        noteEl.textContent = val >= 45 ? `${val}m ✓` : `${val} / 45m`;
+        noteEl.classList.toggle("is-met", val >= 45);
+      }
+    });
+    workoutMinSlider.addEventListener("change", () => {
+      let val = Number(workoutMinSlider.value);
+      if (Math.abs(val - 45) <= 3) val = 45;
+      commitWorkoutMin(val);
+    });
   }
 
   container.querySelectorAll("[data-pages-delta]").forEach((btn) => {
@@ -2583,10 +2895,16 @@ function renderTodayView() {
     });
   });
 
+  container.querySelectorAll("[data-pages-set]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      patchEntry(member.id, day, { pagesRead: Number(btn.dataset.pagesSet) });
+    });
+  });
+
   container.querySelectorAll("[data-water-delta]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const delta = Number(btn.dataset.waterDelta);
-      const nextLiters = Math.max(0, Math.min(6, Math.round(((Number(entry.waterLiters) || 0) + delta) * 10) / 10));
+      const nextLiters = Math.max(0, Math.min(6, Math.round(((Number(entry.waterLiters) || 0) + delta) * 100) / 100));
       patchEntry(member.id, day, { waterLiters: nextLiters });
     });
   });
@@ -2597,33 +2915,46 @@ function renderTodayView() {
     });
   });
 
-  // Live interactive sliders (Pages & Water)
+  // Live interactive magnetic-snap sliders (Pages 0–30, Water 0–6 L step 0.25)
   const pagesSlider = container.querySelector("#pagesSlider");
   if (pagesSlider) {
     pagesSlider.addEventListener("input", () => {
-      const val = Number(pagesSlider.value);
-      pagesSlider.style.setProperty("--pct", `${Math.min(100, Math.round((val / 10) * 100))}%`);
+      let val = Number(pagesSlider.value);
+      if (Math.abs(val - 10) <= 1) {
+        val = 10;
+        pagesSlider.value = "10";
+      }
+      pagesSlider.style.setProperty("--pct", `${Math.min(100, Math.round((val / 30) * 100))}%`);
       const readout = container.querySelector("#pagesReadout");
       if (readout) readout.innerHTML = `${val}<span>/ 10 pg</span>`;
     });
     pagesSlider.addEventListener("change", () => {
-      patchEntry(member.id, day, { pagesRead: Number(pagesSlider.value) });
+      let val = Number(pagesSlider.value);
+      if (Math.abs(val - 10) <= 1) val = 10;
+      patchEntry(member.id, day, { pagesRead: val });
     });
   }
 
   const waterSlider = container.querySelector("#waterSlider");
   if (waterSlider) {
     waterSlider.addEventListener("input", () => {
-      const val = Math.round(Number(waterSlider.value) * 10) / 10;
-      const pct = Math.min(100, Math.round((val / 3) * 100));
-      waterSlider.style.setProperty("--pct", `${pct}%`);
+      let val = Math.round(Number(waterSlider.value) * 100) / 100;
+      if (Math.abs(val - 3) <= 0.2) {
+        val = 3;
+        waterSlider.value = "3";
+      }
+      const sliderPct = Math.min(100, Math.round((val / 6) * 100));
+      const fillPct = Math.min(100, Math.round((val / 3) * 100));
+      waterSlider.style.setProperty("--pct", `${sliderPct}%`);
       const readout = container.querySelector("#waterReadout");
-      if (readout) readout.innerHTML = `${val.toFixed(1)}<span>/ 3.0 L</span>`;
+      if (readout) readout.innerHTML = `${val % 1 === 0 ? val.toFixed(1) : val.toFixed(2)}<span>/ 3.0 L</span>`;
       const liquid = container.querySelector("#waterLiquid");
-      if (liquid) liquid.style.height = `${pct}%`;
+      if (liquid) liquid.style.height = `${fillPct}%`;
     });
     waterSlider.addEventListener("change", () => {
-      patchEntry(member.id, day, { waterLiters: Math.round(Number(waterSlider.value) * 10) / 10 });
+      let val = Math.round(Number(waterSlider.value) * 100) / 100;
+      if (Math.abs(val - 3) <= 0.2) val = 3;
+      patchEntry(member.id, day, { waterLiters: val });
     });
   }
 
@@ -2679,15 +3010,118 @@ function renderTodayView() {
 }
 
 /* ============================================================
-   Rendering — 75 DAYS VIEW (Stacked Per-Week Mobile Cards)
+/* ============================================================
+   Rendering — 75 DAYS VIEW (Progress -> Stats -> Leaderboard -> Weeks)
    ============================================================ */
+
+function renderLeaderboardSection(day) {
+  const ch = appState.data.challenge;
+  const me = findMember(appState.meId);
+  const sortMode = appState.crewSort || "today";
+  const ranked = appState.data.members
+    .map((m) => ({ member: m, stats: computeStatsForMember(m.id, day) }))
+    .sort((a, b) => {
+      if (sortMode === "streak") {
+        return (
+          b.stats.currentStreak - a.stats.currentStreak ||
+          b.stats.completedCount - a.stats.completedCount ||
+          a.member.name.localeCompare(b.member.name)
+        );
+      }
+      if (sortMode === "days") {
+        return (
+          b.stats.perfectDays - a.stats.perfectDays ||
+          b.stats.currentStreak - a.stats.currentStreak ||
+          a.member.name.localeCompare(b.member.name)
+        );
+      }
+      return (
+        b.stats.completedCount - a.stats.completedCount ||
+        b.stats.currentStreak - a.stats.currentStreak ||
+        a.member.name.localeCompare(b.member.name)
+      );
+    });
+
+  const formatMetric = (stats) => {
+    if (sortMode === "streak") return `${stats.currentStreak}d`;
+    if (sortMode === "days") return `${stats.perfectDays}/${ch.totalDays || 75}`;
+    return `${stats.completedCount}/5`;
+  };
+
+  const podiumItems = ranked.slice(0, Math.min(3, ranked.length));
+  const restItems = ranked.slice(podiumItems.length);
+
+  return `
+    <section class="leaderboard-card glass-card lb-card" aria-label="Crew leaderboard">
+      <div class="lb-head">
+        <h2 class="lb-title">Leaderboard</h2>
+        <div class="lb-seg" role="tablist" aria-label="Sort leaderboard">
+          <button type="button" role="tab" aria-selected="${sortMode === "today"}" class="${sortMode === "today" ? "is-active" : ""}" data-crew-sort="today">Today</button>
+          <button type="button" role="tab" aria-selected="${sortMode === "streak"}" class="${sortMode === "streak" ? "is-active" : ""}" data-crew-sort="streak">Streak</button>
+          <button type="button" role="tab" aria-selected="${sortMode === "days"}" class="${sortMode === "days" ? "is-active" : ""}" data-crew-sort="days">75 Days</button>
+        </div>
+      </div>
+
+      <div class="lb-podium">
+        ${podiumItems
+          .map(({ member: m, stats }, idx) => {
+            const rank = idx + 1;
+            const isMe = Boolean(me && me.id === m.id);
+            const circ = 2 * Math.PI * 19;
+            const offset = circ * (1 - stats.completedCount / 5);
+            const ringColor = stats.isComplete ? "var(--accent-emerald)" : m.accent;
+            return `
+              <button type="button" class="lb-podium-slot ${isMe ? "is-me" : ""}" data-open-profile="${escapeHtml(m.id)}">
+                <span class="lb-medal rank-${rank} tabular">#${rank}</span>
+                <span class="lb-avatar-ring">
+                  <svg viewBox="0 0 44 44" aria-hidden="true">
+                    <circle cx="22" cy="22" r="19" fill="none" stroke="var(--border-hairline)" stroke-width="3" />
+                    <circle cx="22" cy="22" r="19" fill="none" stroke="${ringColor}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" />
+                  </svg>
+                  <span class="lb-avatar-core" style="background:${escapeHtml(m.accent)}">${renderAvatarInner(m)}</span>
+                </span>
+                <span class="lb-podium-name">${escapeHtml(m.name)}</span>
+                <span class="lb-podium-val tabular">${escapeHtml(formatMetric(stats))}</span>
+              </button>
+            `;
+          })
+          .join("")}
+      </div>
+
+      ${
+        restItems.length
+          ? `<div class="lb-rows">
+              ${restItems
+                .map(({ member: m, stats }, idx) => {
+                  const rank = podiumItems.length + idx + 1;
+                  const isMe = Boolean(me && me.id === m.id);
+                  return `
+                    <button type="button" class="lb-row ${isMe ? "is-me" : ""}" data-open-profile="${escapeHtml(m.id)}">
+                      <span class="lb-row-left">
+                        <span class="lb-rank-num tabular">#${rank}</span>
+                        <span class="avatar-xs" style="background:${escapeHtml(m.accent)}">${renderAvatarInner(m)}</span>
+                        <span class="lb-row-name">${escapeHtml(m.name)}</span>
+                        ${isMe ? `<span class="you-tag">You</span>` : ""}
+                      </span>
+                      <span class="lb-row-val tabular">${escapeHtml(formatMetric(stats))}</span>
+                    </button>
+                  `;
+                })
+                .join("")}
+            </div>`
+          : ""
+      }
+    </section>
+  `;
+}
 
 function renderCalendarView() {
   const container = document.getElementById("view-calendar");
   const member = findMember(appState.calendarMemberId) || appState.data.members[0];
   const ch = appState.data.challenge;
   const limit = ch.weeklyCheatMealLimit ?? 2;
-  const stats = computeStatsForMember(member.id, ch.activeDay);
+  const effectiveToday = getEffectiveActiveDay();
+  const stats = computeStatsForMember(member.id, effectiveToday);
 
   const memberPills = appState.data.members
     .map(
@@ -2714,13 +3148,7 @@ function renderCalendarView() {
       const count = getDayTickersCount(e, weekCheats, limit);
       const complete = isDayComplete(e, weekCheats, limit);
       const overCheat = Boolean(e.cheatMealUsed && weekCheats > limit);
-      const stateClass = complete
-        ? "is-complete"
-        : overCheat
-        ? "is-over"
-        : count > 0
-        ? "is-partial"
-        : "";
+      const stateClass = complete ? "is-complete" : overCheat ? "is-over" : count > 0 ? "is-partial" : "";
       const activeClass = d === appState.selectedDay ? "is-active" : "";
       const dots = Array.from({ length: 5 })
         .map((_, idx) => `<span class="tile-dot ${idx < count ? "is-on" : ""}"></span>`)
@@ -2793,6 +3221,8 @@ function renderCalendarView() {
       </div>
     </div>
 
+    ${renderLeaderboardSection(effectiveToday)}
+
     <div class="legend-bar">
       <span class="legend-item"><span class="legend-swatch complete"></span>5/5 Done</span>
       <span class="legend-item"><span class="legend-swatch partial"></span>In progress</span>
@@ -2810,6 +3240,18 @@ function renderCalendarView() {
     });
   });
 
+  container.querySelectorAll("[data-crew-sort]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      appState.crewSort = btn.dataset.crewSort;
+      triggerHaptic("light");
+      renderCalendarView();
+    });
+  });
+
+  container.querySelectorAll("[data-open-profile]").forEach((btn) => {
+    btn.addEventListener("click", () => openProfileOverlay(btn.dataset.openProfile));
+  });
+
   container.querySelectorAll("[data-open-day]").forEach((btn) => {
     btn.addEventListener("click", () => {
       appState.selectedMemberId = member.id;
@@ -2821,256 +3263,1331 @@ function renderCalendarView() {
 }
 
 /* ============================================================
-   Rendering — CREW VIEW (Single-Column Mobile Stack)
+   Shared Workout & Feed Helpers
    ============================================================ */
 
-function renderCrewView() {
-  const container = document.getElementById("view-crew");
-  const day = appState.selectedDay;
-  const ch = appState.data.challenge;
-  const limit = ch.weeklyCheatMealLimit ?? 2;
-  const me = findMember(appState.meId);
-  const sortMode = appState.crewSort || "today";
+function formatElapsedClock(totalSec) {
+  const s = Math.max(0, Math.floor(totalSec));
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const secs = s % 60;
+  if (hrs > 0) return `${hrs}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
 
-  const ranked = appState.data.members
-    .map((m) => {
-      const e = getEntry(m.id, day);
-      const stats = computeStatsForMember(m.id, day);
-      return { member: m, entry: e, stats };
-    })
-    .sort((a, b) => {
-      if (sortMode === "streak") {
-        return (
-          b.stats.currentStreak - a.stats.currentStreak ||
-          b.stats.completedCount - a.stats.completedCount ||
-          a.member.name.localeCompare(b.member.name)
-        );
-      }
-      if (sortMode === "days") {
-        return (
-          b.stats.perfectDays - a.stats.perfectDays ||
-          b.stats.currentStreak - a.stats.currentStreak ||
-          a.member.name.localeCompare(b.member.name)
-        );
-      }
-      return (
-        b.stats.completedCount - a.stats.completedCount ||
-        b.stats.currentStreak - a.stats.currentStreak ||
-        a.member.name.localeCompare(b.member.name)
-      );
+function getDefaultSessionTitle() {
+  const hr = new Date().getHours();
+  if (hr < 12) return "Morning Training Session";
+  if (hr < 17) return "Afternoon Training Session";
+  return "Evening Training Session";
+}
+
+function getLiveElapsedSeconds(lw) {
+  if (!lw) return 0;
+  const base = Number(lw.pausedAccumSec) || 0;
+  if (lw.paused) return Math.floor(base);
+  const runSec = Math.max(0, (Date.now() - (Number(lw.startedAtMs) || Date.now())) / 1000);
+  return Math.floor(base + runSec);
+}
+
+function buildMemberRecentWorkouts(memberId) {
+  const items = [];
+  const posts = Array.isArray(appState.data?.feedPosts) ? appState.data.feedPosts : [];
+  for (const post of posts) {
+    if (post.authorMemberId !== memberId) continue;
+    items.push({
+      id: post.id,
+      kind: "app",
+      sourceLabel: "In-App",
+      title: post.title,
+      day: post.day,
+      durationMinutes: post.durationMinutes,
+      sub: `${post.tag || "Workout"} · Day ${post.day}`,
+      createdAt: post.createdAt,
+      post,
     });
+  }
+  const entries = appState.data?.entries || {};
+  for (const [key, entry] of Object.entries(entries)) {
+    if (!key.startsWith(`${memberId}:`)) continue;
+    const dayNum = Number(key.split(":")[1]) || 1;
+    const ws = Array.isArray(entry?.workouts) ? entry.workouts : [];
+    for (const w of ws) {
+      if (w.source === "manual") continue;
+      items.push({
+        id: w.id,
+        kind: "watch",
+        sourceLabel: w.deviceName || "Apple Watch",
+        title: w.title || w.activityType || "Watch Workout",
+        day: dayNum,
+        durationMinutes: Math.round(Number(w.durationMinutes) || 0),
+        sub: [
+          w.durationMinutes ? `${Math.round(w.durationMinutes)} min` : "",
+          w.distanceMiles ? `${Number(w.distanceMiles).toFixed(2)} mi` : "",
+          w.activeCalories ? `${Math.round(w.activeCalories)} kcal` : "",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        createdAt: w.startTime || entry.updatedAt || "",
+        workout: w,
+      });
+    }
+  }
+  items.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+  return items;
+}
 
-  const formatMetric = (stats) => {
-    if (sortMode === "streak") return `${stats.currentStreak}d`;
-    if (sortMode === "days") return `${stats.perfectDays}/${ch.totalDays || 75}`;
-    return `${stats.completedCount}/5`;
-  };
+/* ============================================================
+   Rendering — WORKOUTS VIEW (Center Circular Button)
+   ============================================================ */
 
-  const podiumItems = ranked.slice(0, Math.min(3, ranked.length));
-  const restItems = ranked.slice(podiumItems.length);
+function renderWorkoutsView() {
+  const container = document.getElementById("view-workouts");
+  if (!container) return;
+  const me = findMember(appState.meId) || appState.data.members[0];
+  const activeDay = getEffectiveActiveDay();
+  const cat = appState.workoutCat || "all";
+  const presets = PRESET_WORKOUTS.filter((p) => cat === "all" || p.catKey === cat);
+  const srcFilter = appState.recentSourceFilter || "all";
+  const recent = buildMemberRecentWorkouts(me.id).filter(
+    (item) => srcFilter === "all" || item.kind === srcFilter
+  );
 
-  const leaderboardHtml = `
-    <section class="leaderboard-card glass-card" aria-label="Crew leaderboard">
-      <div class="lb-head">
-        <h2 class="lb-title">Leaderboard</h2>
-        <div class="lb-seg" role="tablist" aria-label="Sort leaderboard">
-          <button type="button" role="tab" aria-selected="${sortMode === "today"}" class="${sortMode === "today" ? "is-active" : ""}" data-crew-sort="today">Today</button>
-          <button type="button" role="tab" aria-selected="${sortMode === "streak"}" class="${sortMode === "streak" ? "is-active" : ""}" data-crew-sort="streak">Streak</button>
-          <button type="button" role="tab" aria-selected="${sortMode === "days"}" class="${sortMode === "days" ? "is-active" : ""}" data-crew-sort="days">75 Days</button>
+  const resumeBanner = appState.liveWorkout
+    ? `
+      <div class="glass-card workouts-start-card" style="border-color: rgba(40,205,65,0.38);">
+        <div class="workouts-start-meta">
+          <span style="color:var(--accent-emerald-ink);">ACTIVE SESSION · ${formatElapsedClock(getLiveElapsedSeconds(appState.liveWorkout))}</span>
+          <h2 style="font-size:16px;">${escapeHtml(appState.liveWorkout.title || "Training Session")}</h2>
         </div>
+        <button type="button" class="btn-finish-live" id="resumeLiveWorkoutBtn">Resume</button>
+      </div>
+    `
+    : "";
+
+  container.innerHTML = `
+    <div class="feed-stack">
+      <div class="glass-card workouts-start-card">
+        <div class="workouts-start-meta">
+          <h2>Workouts</h2>
+          <span>Day ${activeDay} · 45 min minimum</span>
+        </div>
+        <button type="button" class="primary-btn" id="startEmptyWorkoutBtn" style="height:40px;padding:0 16px;">Start Workout</button>
       </div>
 
-      <div class="lb-podium">
-        ${podiumItems
-          .map(({ member: m, stats }, idx) => {
-            const rank = idx + 1;
-            const isMe = Boolean(me && me.id === m.id);
-            const circ = 2 * Math.PI * 19;
-            const offset = circ * (1 - stats.completedCount / 5);
-            const ringColor = stats.isComplete ? "var(--accent-emerald)" : m.accent;
-            return `
-              <button type="button" class="lb-podium-slot ${isMe ? "is-me" : ""}" data-inspect-member="${escapeHtml(m.id)}">
-                <span class="lb-medal rank-${rank} tabular">#${rank}</span>
-                <span class="lb-avatar-ring">
-                  <svg viewBox="0 0 44 44" aria-hidden="true">
-                    <circle cx="22" cy="22" r="19" fill="none" stroke="var(--border-hairline)" stroke-width="3" />
-                    <circle cx="22" cy="22" r="19" fill="none" stroke="${ringColor}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" />
-                  </svg>
-                  <span class="lb-avatar-core" style="background:${escapeHtml(m.accent)}">${renderAvatarInner(m)}</span>
-                </span>
-                <span class="lb-podium-name">${escapeHtml(m.name)}</span>
-                <span class="lb-podium-val tabular">${escapeHtml(formatMetric(stats))}</span>
-              </button>
-            `;
-          })
-          .join("")}
-      </div>
+      ${resumeBanner}
 
-      ${
-        restItems.length
-          ? `
-        <div class="lb-rows">
-          ${restItems
-            .map(({ member: m, stats }, idx) => {
-              const rank = podiumItems.length + idx + 1;
-              const isMe = Boolean(me && me.id === m.id);
+      <div>
+        <div class="section-subhead">
+          <h3>Routines</h3>
+          <span style="font-size:11.5px;color:var(--ink-3);font-weight:600;">${presets.length} templates</span>
+        </div>
+        <div class="cat-pills-row">
+          ${PRESET_CATEGORIES.map(
+            (c) => `<button type="button" class="btn-chip ${cat === c.id ? "is-active" : ""}" data-workout-cat="${c.id}">${escapeHtml(c.label)}</button>`
+          ).join("")}
+        </div>
+        <div class="preset-grid">
+          ${presets
+            .map((p) => {
+              const firstEx = p.exercises[0] ? findDbExercise(p.exercises[0].id) : null;
               return `
-                <button type="button" class="lb-row ${isMe ? "is-me" : ""}" data-inspect-member="${escapeHtml(m.id)}">
-                  <span class="lb-row-left">
-                    <span class="lb-rank-num tabular">#${rank}</span>
-                    <span class="avatar-xs" style="background:${escapeHtml(m.accent)}">${renderAvatarInner(m)}</span>
-                    <span class="lb-row-name">${escapeHtml(m.name)}</span>
-                    ${isMe ? `<span class="you-tag">You</span>` : ""}
-                  </span>
-                  <span class="lb-row-val tabular">${escapeHtml(formatMetric(stats))}</span>
+                <button type="button" class="glass-card preset-card" data-start-preset="${escapeHtml(p.id)}">
+                  <div class="preset-card-top">
+                    <span class="feed-tag-pill" style="--tag-color:${p.accent};">${escapeHtml(p.tag)}</span>
+                    ${firstEx ? renderExerciseThumb(firstEx.ill, firstEx.group, "sm") : ""}
+                  </div>
+                  <div class="preset-title">${escapeHtml(p.title)}</div>
+                  <div class="preset-sub">${escapeHtml(p.subtitle)}</div>
                 </button>
               `;
             })
             .join("")}
         </div>
-      `
-          : ""
-      }
-    </section>
+      </div>
+
+      <div>
+        <div class="section-subhead">
+          <h3>Recent Workouts</h3>
+        </div>
+        <div class="ios-seg" style="margin-bottom:8px;">
+          <button type="button" class="${srcFilter === "all" ? "is-active" : ""}" data-recent-filter="all">All</button>
+          <button type="button" class="${srcFilter === "app" ? "is-active" : ""}" data-recent-filter="app">In-App</button>
+          <button type="button" class="${srcFilter === "watch" ? "is-active" : ""}" data-recent-filter="watch">Apple Watch</button>
+        </div>
+        ${
+          recent.length
+            ? `<div class="feed-stack">
+                ${recent
+                  .slice(0, 12)
+                  .map(
+                    (item) => `
+                  <button type="button" class="glass-card recent-workout-row" data-recent-post="${item.post ? escapeHtml(item.post.id) : ""}" data-recent-day="${item.day}">
+                    <div class="recent-workout-left">
+                      <span class="ex-thumb is-md" style="--ex-accent:${item.kind === "watch" ? "#e11d48" : "#007aff"};">
+                        ${item.kind === "watch" ? ICONS.heartLine : ICONS.dumbbell}
+                      </span>
+                      <div style="min-width:0;">
+                        <div class="recent-workout-title">${escapeHtml(item.title)}</div>
+                        <div class="recent-workout-meta tabular">${escapeHtml(item.sub || `${item.durationMinutes} min`)}</div>
+                      </div>
+                    </div>
+                    <span class="source-badge ${item.kind === "watch" ? "is-watch" : "is-app"}">${escapeHtml(item.sourceLabel)}</span>
+                  </button>
+                `
+                  )
+                  .join("")}
+              </div>`
+            : `<div class="glass-card empty-state-card">
+                <h3>No ${srcFilter === "all" ? "" : srcFilter === "app" ? "in-app " : "Apple Watch "}workouts yet</h3>
+                <p>Start a live session above or sync workouts from Apple Watch on iOS.</p>
+              </div>`
+        }
+      </div>
+    </div>
   `;
 
-  const cards = ranked
-    .map(({ member: m, entry: e, stats }, idx) => {
-      const rank = idx + 1;
-      const readOk = Boolean(e.readDone || Number(e.pagesRead) >= 10);
-      const waterOk = Boolean(e.waterDone || Number(e.waterLiters) >= 3);
-      const mindfulOk = Boolean(e.mindfulEating && !(e.cheatMealUsed && stats.cheatExceeded));
-      const isMe = me && me.id === m.id;
+  container.querySelector("#startEmptyWorkoutBtn")?.addEventListener("click", () => startLiveWorkout(null));
+  container.querySelector("#resumeLiveWorkoutBtn")?.addEventListener("click", () => {
+    renderLiveWorkoutOverlay();
+    openLiveWorkoutOverlay();
+  });
+  container.querySelectorAll("[data-workout-cat]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      appState.workoutCat = btn.dataset.workoutCat;
+      renderWorkoutsView();
+    });
+  });
+  container.querySelectorAll("[data-recent-filter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      appState.recentSourceFilter = btn.dataset.recentFilter;
+      renderWorkoutsView();
+    });
+  });
+  container.querySelectorAll("[data-start-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const preset = PRESET_WORKOUTS.find((p) => p.id === btn.dataset.startPreset);
+      if (preset) startLiveWorkout(preset);
+    });
+  });
+  container.querySelectorAll("[data-recent-post]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const pid = btn.dataset.recentPost;
+      if (pid) {
+        openWorkoutDetailSheet(pid);
+      } else {
+        appState.selectedDay = Number(btn.dataset.recentDay) || activeDay;
+        setView("today");
+      }
+    });
+  });
+}
 
-      const chips = [
-        { label: "Exercise", on: e.workout, color: "var(--accent-coral)" },
-        { label: "No Alcohol", on: e.noAlcohol, color: "var(--accent-emerald)" },
-        { label: "10 Pages", on: readOk, color: "var(--accent-amber)" },
-        { label: "3 L Water", on: waterOk, color: "var(--accent-azure)" },
-        { label: "Mindful", on: mindfulOk, color: "var(--accent-indigo)" },
-      ];
+/* ============================================================
+   Live Workout Overlay (Wall-Clock Timer + 59-Ex Visual Picker)
+   ============================================================ */
+
+function openLiveWorkoutOverlay() {
+  const el = document.getElementById("liveWorkoutView");
+  if (!el) return;
+  el.classList.remove("hidden");
+  lockBodyScroll();
+  clearInterval(appState.liveTickTimer);
+  appState.liveTickTimer = setInterval(() => {
+    if (!appState.liveWorkout || el.classList.contains("hidden")) return;
+    const elapsed = getLiveElapsedSeconds(appState.liveWorkout);
+    const clockEl = el.querySelector("#liveElapsedClock");
+    if (clockEl) clockEl.textContent = formatElapsedClock(elapsed);
+    const targetEl = el.querySelector("#liveTargetBadge");
+    if (targetEl) {
+      const mins = Math.floor(elapsed / 60);
+      const met = mins >= 45;
+      targetEl.textContent = met ? `${mins} min · 45 min target met ✓` : `${45 - mins} min to 45 min target`;
+      targetEl.classList.toggle("is-met", met);
+    }
+  }, 1000);
+}
+
+function closeLiveWorkoutOverlay() {
+  const el = document.getElementById("liveWorkoutView");
+  if (el) el.classList.add("hidden");
+  clearInterval(appState.liveTickTimer);
+  appState.liveTickTimer = null;
+  stopRestTimer();
+  unlockBodyScrollIfNoModals();
+}
+
+function stopRestTimer() {
+  clearInterval(appState.restTimerId);
+  appState.restTimerId = null;
+  appState.restTimerSec = 0;
+  document.getElementById("liveRestPill")?.remove();
+}
+
+function startRestTimer(seconds = 90) {
+  stopRestTimer();
+  appState.restTimerSec = seconds;
+  const renderPill = () => {
+    let pill = document.getElementById("liveRestPill");
+    if (!pill) {
+      pill = document.createElement("div");
+      pill.id = "liveRestPill";
+      pill.className = "rest-timer-pill";
+      document.body.appendChild(pill);
+    }
+    pill.innerHTML = `
+      <span style="font-size:11px;font-weight:700;color:var(--ink-2);">REST</span>
+      <button type="button" class="ctrl-btn" data-rest-delta="-15" style="height:26px;padding:0 8px;font-size:11px;">−15</button>
+      <span class="rest-timer-clock tabular">${formatElapsedClock(appState.restTimerSec)}</span>
+      <button type="button" class="ctrl-btn" data-rest-delta="15" style="height:26px;padding:0 8px;font-size:11px;">+15</button>
+      <button type="button" class="ctrl-btn" data-rest-skip="1" style="height:26px;padding:0 8px;font-size:11px;">Skip</button>
+    `;
+    pill.querySelectorAll("[data-rest-delta]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        appState.restTimerSec = Math.max(0, appState.restTimerSec + Number(btn.dataset.restDelta));
+        if (appState.restTimerSec <= 0) stopRestTimer();
+        else renderPill();
+      });
+    });
+    pill.querySelector("[data-rest-skip]")?.addEventListener("click", stopRestTimer);
+  };
+  renderPill();
+  appState.restTimerId = setInterval(() => {
+    appState.restTimerSec -= 1;
+    if (appState.restTimerSec <= 0) {
+      stopRestTimer();
+      triggerHaptic("success");
+      showToast("Rest complete — next set!");
+    } else {
+      const clock = document.querySelector("#liveRestPill .rest-timer-clock");
+      if (clock) clock.textContent = formatElapsedClock(appState.restTimerSec);
+    }
+  }, 1000);
+}
+
+function startLiveWorkout(preset = null) {
+  const exercises = preset
+    ? preset.exercises.map((item) => {
+        const db = findDbExercise(item.id);
+        return {
+          uid: `ex_${Math.random().toString(36).slice(2, 8)}`,
+          id: db.id,
+          name: db.name,
+          group: db.group,
+          kind: db.kind,
+          ill: db.ill,
+          prev: db.prev,
+          sets: item.sets.map((s) =>
+            db.kind === "running"
+              ? { a: s.dist, b: s.timeMin, done: false }
+              : { a: s.weight, b: s.reps, done: false }
+          ),
+        };
+      })
+    : [];
+
+  appState.liveWorkout = {
+    title: preset ? preset.title : getDefaultSessionTitle(),
+    startedAtMs: Date.now(),
+    pausedAccumSec: 0,
+    paused: false,
+    day: getEffectiveActiveDay(),
+    exercises,
+  };
+  saveLiveWorkoutToStorage(appState.liveWorkout);
+  renderLiveWorkoutOverlay();
+  openLiveWorkoutOverlay();
+}
+
+function renderLiveWorkoutOverlay() {
+  const el = document.getElementById("liveWorkoutView");
+  const lw = appState.liveWorkout;
+  if (!el || !lw) return;
+  const elapsed = getLiveElapsedSeconds(lw);
+  const mins = Math.floor(elapsed / 60);
+  const met = mins >= 45;
+
+  const exCardsHtml = lw.exercises
+    .map((ex, exIdx) => {
+      const isRun = ex.kind === "running";
+      const rowsHtml = ex.sets
+        .map((s, sIdx) => {
+          const paceStr =
+            isRun && Number(s.a) > 0 && Number(s.b) > 0 ? formatPace(Number(s.b), Number(s.a)) : "";
+          return `
+            <div class="live-set-row ${s.done ? "is-done" : ""}">
+              <span class="live-set-idx tabular">${sIdx + 1}</span>
+              <span class="live-set-prev tabular">${escapeHtml(ex.prev || "—")}</span>
+              <input type="number" step="${isRun ? "0.05" : "2.5"}" class="set-input tabular" data-set-ex="${exIdx}" data-set-idx="${sIdx}" data-set-field="a" value="${s.a}" aria-label="${isRun ? "Miles" : "Pounds"}" />
+              <input type="number" step="${isRun ? "0.25" : "1"}" class="set-input tabular" data-set-ex="${exIdx}" data-set-idx="${sIdx}" data-set-field="b" value="${s.b}" aria-label="${isRun ? "Minutes" : "Reps"}" />
+              <button type="button" class="set-check-btn ${s.done ? "is-done" : ""}" data-toggle-set-ex="${exIdx}" data-toggle-set-idx="${sIdx}" aria-label="Complete ${isRun ? "split" : "set"}">
+                ${ICONS.checkSm}
+              </button>
+            </div>
+            ${paceStr ? `<div class="run-pace-pill tabular">${escapeHtml(paceStr)}</div>` : ""}
+          `;
+        })
+        .join("");
 
       return `
-        <article class="crew-card glass-card ${isMe ? "is-me" : ""}">
-          <div class="crew-head">
-            <div class="crew-identity">
-              <div class="avatar-md" style="background:${escapeHtml(m.accent)}">${renderAvatarInner(m)}</div>
+        <article class="glass-card live-ex-card">
+          <div class="detail-ex-head" style="justify-content:space-between;">
+            <div style="display:flex;align-items:center;gap:9px;min-width:0;">
+              ${renderExerciseThumb(ex.ill, ex.group, "md")}
               <div style="min-width:0;">
-                <div class="crew-name-row">
-                  <span class="rank-pill rank-${rank} tabular">#${rank}</span>
-                  <span class="crew-name">${escapeHtml(m.name)}</span>
-                  ${isMe ? `<span class="you-tag">You</span>` : ""}
-                </div>
-                <div class="crew-meta tabular">
-                  ${stats.currentStreak}d streak · ${stats.weekCheats}/${limit} cheats
-                </div>
+                <div style="font-size:14.5px;font-weight:750;color:var(--ink-1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(ex.name)}</div>
+                <div style="font-size:11.5px;color:var(--ink-2);">${escapeHtml(ex.group)}</div>
               </div>
             </div>
-            <div class="crew-ring-mini">
-              ${buildRingSvg(stats.completedCount, 5, 19, 46, 4.5)}
-              <span class="tabular">${stats.completedCount}/5</span>
+            <button type="button" class="ctrl-btn" data-remove-ex="${exIdx}" aria-label="Remove exercise" style="height:28px;padding:0 8px;color:var(--accent-coral);">${ICONS.trash}</button>
+          </div>
+          <div class="live-sets-table">
+            <div class="live-set-head">
+              <span>${isRun ? "SPLIT" : "SET"}</span>
+              <span>PREVIOUS</span>
+              <span style="text-align:center;">${isRun ? "MI" : "LBS"}</span>
+              <span style="text-align:center;">${isRun ? "MIN" : "REPS"}</span>
+              <span></span>
             </div>
+            ${rowsHtml}
           </div>
-
-          <div class="habit-chips">
-            ${chips
-              .map(
-                (c) => `<span class="habit-chip ${c.on ? "is-on" : ""}" style="--chip-color:${c.color}">${c.label}</span>`
-              )
-              .join("")}
-          </div>
-
-          ${
-            m.currentBook
-              ? `<div class="crew-book-line">${ICONS.book.replace('icon-22', 'icon-16')}<span>${escapeHtml(m.currentBook)}</span></div>`
-              : ""
-          }
-          ${e.note ? `<p class="crew-note">“${escapeHtml(e.note)}”</p>` : ""}
-
-          <div class="crew-actions">
-            <button type="button" class="crew-action-btn is-primary" data-inspect-member="${escapeHtml(m.id)}">
-              ${isMe ? "" : ICONS.eye}
-              <span>${isMe ? `Open Day ${day}` : `Peek Day ${day}`}</span>
-            </button>
-            <button type="button" class="crew-action-btn" data-cheer-member="${escapeHtml(m.id)}">
-              <span>Cheer</span>
-            </button>
-          </div>
+          <button type="button" class="soft-btn" data-add-set-ex="${exIdx}" style="height:32px;font-size:12.5px;width:100%;">+ Add ${isRun ? "Split" : "Set"}</button>
         </article>
       `;
     })
     .join("");
 
-  const cheers = (appState.data.cheers || []).slice(0, 8);
-  const activitySection = cheers.length
-    ? `
-    <div class="activity-card glass-card">
-      <h2 class="activity-title">Recent Cheers</h2>
-      <div class="activity-list">
-        ${cheers
-          .map((c) => {
-            const from = findMember(c.fromMemberId);
-            const to = findMember(c.toMemberId);
-            if (!from || !to) return "";
-            return `
-              <div class="activity-item">
-                <span class="avatar-xs" style="background:${escapeHtml(from.accent)};margin-top:2px;">${renderAvatarInner(from)}</span>
-                <div class="activity-body">
-                  <strong>${escapeHtml(from.name)}</strong> cheered <strong>${escapeHtml(to.name)}</strong>
-                  <div style="color:var(--ink-2);margin-top:2px;">${escapeHtml(c.message)}</div>
-                </div>
-                <span class="activity-time tabular">${escapeHtml(relativeTime(c.createdAt))}</span>
-              </div>
-            `;
-          })
-          .join("")}
+  el.innerHTML = `
+    <div class="overlay-inner">
+      <div class="overlay-topbar">
+        <button type="button" class="ctrl-btn" id="minimizeLiveBtn">Back</button>
+        <span class="overlay-title">Live Workout</span>
+        <button type="button" class="btn-finish-live" id="finishLiveBtn">Finish</button>
       </div>
-    </div>
-    `
-    : "";
 
-  container.innerHTML = `
-    <div class="page-header-row">
-      <div>
-        <h1 class="page-title">Crew</h1>
-        <p class="page-sub tabular">${appState.data.members.length} members · Day ${day}</p>
+      <div class="glass-card" style="padding:12px 14px;">
+        <input type="text" class="field-input" id="liveTitleInput" maxlength="80" value="${escapeHtml(lw.title)}" aria-label="Workout title" style="font-size:16px;font-weight:750;height:40px;" />
       </div>
-      <button type="button" class="soft-btn" id="addFriendBtn" style="height:40px;padding:0 14px;" aria-label="Add crew member">
-        ${ICONS.plus}
-        <span>Add member</span>
-      </button>
-    </div>
 
-    ${leaderboardHtml}
-    <div class="crew-list">${cards}</div>
-    ${activitySection}
+      <div class="glass-card live-timer-card">
+        <div>
+          <div class="live-timer-clock tabular" id="liveElapsedClock">${formatElapsedClock(elapsed)}</div>
+          <div class="live-target-badge tabular ${met ? "is-met" : ""}" id="liveTargetBadge">${
+            met ? `${mins} min · 45 min target met ✓` : `${45 - mins} min to 45 min target`
+          }</div>
+        </div>
+        <div class="row-actions-inline">
+          <button type="button" class="ctrl-btn" id="pauseLiveBtn" style="height:36px;padding:0 12px;">
+            ${lw.paused ? `${ICONS.play} Resume` : `${ICONS.pause} Pause`}
+          </button>
+          <button type="button" class="danger-btn" id="cancelLiveBtn" style="height:36px;">Cancel</button>
+        </div>
+      </div>
+
+      ${
+        lw.exercises.length
+          ? `<div class="feed-stack">${exCardsHtml}</div>`
+          : `<div class="glass-card empty-state-card">
+              <h3>Blank Session Ready</h3>
+              <p>Add any combination of strength lifts or running splits from the 59-exercise library.</p>
+            </div>`
+      }
+
+      <button type="button" class="primary-btn is-full" id="openExercisePickerBtn">+ Add Exercise</button>
+    </div>
   `;
 
-  container.querySelectorAll("[data-crew-sort]").forEach((btn) => {
+  el.querySelector("#minimizeLiveBtn")?.addEventListener("click", () => {
+    closeLiveWorkoutOverlay();
+    renderWorkoutsView();
+  });
+  el.querySelector("#liveTitleInput")?.addEventListener("input", (e) => {
+    lw.title = e.target.value;
+    saveLiveWorkoutToStorage(lw);
+  });
+  el.querySelector("#pauseLiveBtn")?.addEventListener("click", () => {
+    if (lw.paused) {
+      lw.startedAtMs = Date.now();
+      lw.paused = false;
+    } else {
+      lw.pausedAccumSec = getLiveElapsedSeconds(lw);
+      lw.paused = true;
+    }
+    saveLiveWorkoutToStorage(lw);
+    renderLiveWorkoutOverlay();
+  });
+  el.querySelector("#cancelLiveBtn")?.addEventListener("click", () => {
+    if (!window.confirm("Discard this active workout?")) return;
+    appState.liveWorkout = null;
+    saveLiveWorkoutToStorage(null);
+    closeLiveWorkoutOverlay();
+    renderWorkoutsView();
+    showToast("Workout discarded");
+  });
+  el.querySelector("#finishLiveBtn")?.addEventListener("click", finishLiveWorkout);
+  el.querySelector("#openExercisePickerBtn")?.addEventListener("click", openExercisePickerSheet);
+
+  el.querySelectorAll("[data-set-ex]").forEach((inp) => {
+    inp.addEventListener("change", () => {
+      const ex = lw.exercises[Number(inp.dataset.setEx)];
+      const s = ex?.sets[Number(inp.dataset.setIdx)];
+      if (!s) return;
+      s[inp.dataset.setField] = Number(inp.value) || 0;
+      saveLiveWorkoutToStorage(lw);
+      if (ex.kind === "running") renderLiveWorkoutOverlay();
+    });
+  });
+
+  el.querySelectorAll("[data-toggle-set-ex]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      appState.crewSort = btn.dataset.crewSort;
+      const ex = lw.exercises[Number(btn.dataset.toggleSetEx)];
+      const s = ex?.sets[Number(btn.dataset.toggleSetIdx)];
+      if (!s) return;
+      s.done = !s.done;
+      saveLiveWorkoutToStorage(lw);
       triggerHaptic("light");
-      renderCrewView();
+      if (s.done && ex.kind === "strength") startRestTimer(90);
+      renderLiveWorkoutOverlay();
     });
   });
 
-  container.querySelector("#addFriendBtn")?.addEventListener("click", () => {
-    openSettingsSheet(false);
-    setTimeout(() => document.getElementById("newMemberName")?.focus(), 120);
-  });
-
-  container.querySelectorAll("[data-inspect-member]").forEach((btn) => {
+  el.querySelectorAll("[data-add-set-ex]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      appState.selectedMemberId = btn.dataset.inspectMember;
-      appState.allowEditOther = false;
-      setView("today");
+      const ex = lw.exercises[Number(btn.dataset.addSetEx)];
+      if (!ex) return;
+      const last = ex.sets[ex.sets.length - 1];
+      ex.sets.push(last ? { a: last.a, b: last.b, done: false } : { a: 0, b: 0, done: false });
+      saveLiveWorkoutToStorage(lw);
+      renderLiveWorkoutOverlay();
     });
   });
 
-  container.querySelectorAll("[data-cheer-member]").forEach((btn) => {
-    btn.addEventListener("click", () => openCheerSheet(btn.dataset.cheerMember));
+  el.querySelectorAll("[data-remove-ex]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      lw.exercises.splice(Number(btn.dataset.removeEx), 1);
+      saveLiveWorkoutToStorage(lw);
+      renderLiveWorkoutOverlay();
+    });
   });
 }
+
+function openExercisePickerSheet() {
+  appState.pickerSelected = new Set();
+  appState.pickerGroup = "All";
+  appState.pickerQuery = "";
+  renderExercisePickerSheet();
+}
+
+function renderExercisePickerSheet() {
+  const q = appState.pickerQuery.trim().toLowerCase();
+  const group = appState.pickerGroup || "All";
+  const filtered = EXERCISE_DATABASE.filter((ex) => {
+    if (group !== "All" && ex.group !== group) return false;
+    if (q && !`${ex.name} ${ex.group} ${ex.equipment}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  const count = appState.pickerSelected.size;
+
+  const html = `
+    <div class="picker-shell">
+      <input type="search" class="field-input" id="pickerSearchInput" placeholder="Search 59 exercises..." value="${escapeHtml(appState.pickerQuery)}" aria-label="Search exercises" style="height:38px;flex-shrink:0;" />
+      <div class="cat-pills-row" style="flex-shrink:0;padding-bottom:2px;">
+        ${EXERCISE_GROUPS.map(
+          (g) => `<button type="button" class="btn-chip ${g === group ? "is-active" : ""}" data-picker-group="${escapeHtml(g)}">${escapeHtml(g)}</button>`
+        ).join("")}
+      </div>
+      <div class="picker-list">
+        ${
+          filtered.length
+            ? filtered
+                .map((ex) => {
+                  const sel = appState.pickerSelected.has(ex.id);
+                  return `
+                    <button type="button" class="picker-item ${sel ? "is-selected" : ""}" data-pick-ex="${escapeHtml(ex.id)}">
+                      <div class="picker-item-left">
+                        ${renderExerciseThumb(ex.ill, ex.group, "md")}
+                        <div style="min-width:0;">
+                          <div class="picker-item-name">${escapeHtml(ex.name)}</div>
+                          <div class="picker-item-sub">${escapeHtml(ex.group)} · ${escapeHtml(ex.equipment)}</div>
+                        </div>
+                      </div>
+                      <span class="picker-check">${ICONS.checkSm}</span>
+                    </button>
+                  `;
+                })
+                .join("")
+            : `<p style="text-align:center;color:var(--ink-2);font-size:13px;padding:18px 0;">No exercises match "${escapeHtml(appState.pickerQuery)}".</p>`
+        }
+      </div>
+      <div class="picker-footer">
+        <button type="button" class="primary-btn is-full" id="confirmPickerAddBtn" ${count === 0 ? "disabled" : ""}>
+          ${count === 0 ? "Select Exercises" : `Add ${count} ${count === 1 ? "Exercise" : "Exercises"}`}
+        </button>
+      </div>
+    </div>
+  `;
+
+  openSheet("Add Exercise", `${EXERCISE_DATABASE.length} exercises across all muscle groups`, html, {
+    isPicker: true,
+    preserveScroll: false,
+  });
+
+  const body = document.getElementById("sheetBody");
+  const searchEl = body.querySelector("#pickerSearchInput");
+  searchEl?.addEventListener("input", () => {
+    appState.pickerQuery = searchEl.value;
+    const pos = searchEl.selectionStart || searchEl.value.length;
+    renderExercisePickerSheet();
+    const nextSearch = document.getElementById("pickerSearchInput");
+    if (nextSearch) {
+      nextSearch.focus();
+      nextSearch.setSelectionRange(pos, pos);
+    }
+  });
+  body.querySelectorAll("[data-picker-group]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      appState.pickerGroup = btn.dataset.pickerGroup;
+      renderExercisePickerSheet();
+    });
+  });
+  body.querySelectorAll("[data-pick-ex]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.pickEx;
+      if (appState.pickerSelected.has(id)) appState.pickerSelected.delete(id);
+      else appState.pickerSelected.add(id);
+      btn.classList.toggle("is-selected", appState.pickerSelected.has(id));
+      const c = appState.pickerSelected.size;
+      const confirmBtn = body.querySelector("#confirmPickerAddBtn");
+      if (confirmBtn) {
+        confirmBtn.disabled = c === 0;
+        confirmBtn.textContent = c === 0 ? "Select Exercises" : `Add ${c} ${c === 1 ? "Exercise" : "Exercises"}`;
+      }
+    });
+  });
+  body.querySelector("#confirmPickerAddBtn")?.addEventListener("click", () => {
+    const lw = appState.liveWorkout;
+    if (!lw) return;
+    for (const id of appState.pickerSelected) {
+      const db = findDbExercise(id);
+      lw.exercises.push({
+        uid: `ex_${Math.random().toString(36).slice(2, 8)}`,
+        id: db.id,
+        name: db.name,
+        group: db.group,
+        kind: db.kind,
+        ill: db.ill,
+        prev: db.prev,
+        sets: [{ a: db.defaultA, b: db.defaultB, done: false }],
+      });
+    }
+    saveLiveWorkoutToStorage(lw);
+    closeSheet();
+    renderLiveWorkoutOverlay();
+  });
+}
+
+async function finishLiveWorkout() {
+  const lw = appState.liveWorkout;
+  const me = findMember(appState.meId) || appState.data.members[0];
+  if (!lw || !me) return;
+
+  const elapsedSec = getLiveElapsedSeconds(lw);
+  const durationMinutes = Math.max(1, Math.round(elapsedSec / 60) || 1);
+  let totalVolume = 0;
+  let totalMiles = 0;
+  let totalRunMin = 0;
+  let doneSets = 0;
+  const summaryExercises = [];
+
+  for (const ex of lw.exercises) {
+    const isRun = ex.kind === "running";
+    const activeSets = ex.sets.filter((s) => s.done || Number(s.a) > 0 || Number(s.b) > 0);
+    if (!activeSets.length) continue;
+    const setsDetail = [];
+    let bestLabel = "";
+    let bestMetric = -1;
+
+    for (const s of activeSets) {
+      const a = Number(s.a) || 0;
+      const b = Number(s.b) || 0;
+      if (s.done) doneSets += 1;
+      if (isRun) {
+        totalMiles += a;
+        totalRunMin += b;
+        const lbl = `${a.toFixed(2).replace(/\.?0+$/, "")} mi · ${b}m`;
+        setsDetail.push(lbl);
+        if (a > bestMetric) {
+          bestMetric = a;
+          bestLabel = lbl;
+        }
+      } else {
+        totalVolume += a * b;
+        const lbl = `${a}×${b}`;
+        setsDetail.push(lbl);
+        if (a * b > bestMetric) {
+          bestMetric = a * b;
+          bestLabel = `${a} lb × ${b}`;
+        }
+      }
+    }
+    summaryExercises.push({
+      id: ex.id,
+      name: ex.name,
+      group: ex.group,
+      kind: ex.kind,
+      best: bestLabel || setsDetail[0] || "",
+      setsDetail,
+    });
+  }
+
+  const hasRun = summaryExercises.some((e) => e.kind === "running");
+  const hasStrength = summaryExercises.some((e) => e.kind === "strength");
+  const avgPace = totalMiles > 0 && totalRunMin > 0 ? formatPace(totalRunMin, totalMiles) : null;
+  const metrics = [{ label: "Time", val: `${durationMinutes}m` }];
+  if (totalMiles > 0) metrics.push({ label: "Dist", val: `${totalMiles.toFixed(2)} mi` });
+  if (avgPace) metrics.push({ label: "Pace", val: avgPace });
+  if (totalVolume > 0) metrics.push({ label: "Vol", val: `${Math.round(totalVolume).toLocaleString()} lb` });
+  if (doneSets > 0) metrics.push({ label: "Sets", val: String(doneSets) });
+
+  const finishBtn = document.getElementById("finishLiveBtn");
+  if (finishBtn) {
+    finishBtn.disabled = true;
+    finishBtn.textContent = "Saving...";
+  }
+  try {
+    const res = await api("/api/workouts/complete", {
+      method: "POST",
+      body: JSON.stringify({
+        memberId: me.id,
+        day: lw.day || getEffectiveActiveDay(),
+        title: String(lw.title || "").trim() || getDefaultSessionTitle(),
+        tag: hasRun && hasStrength ? "Hybrid" : hasRun ? "Running" : "Strength",
+        tagColor: hasRun && !hasStrength ? "#16a34a" : durationMinutes >= 45 ? "#28cd41" : "#007aff",
+        durationMinutes,
+        distanceMiles: totalMiles > 0 ? Math.round(totalMiles * 100) / 100 : null,
+        avgPace,
+        totalVolume: Math.round(totalVolume),
+        doneSets,
+        metrics: metrics.slice(0, 4),
+        exercises: summaryExercises,
+      }),
+    });
+    if (res?.state) appState.data = res.state;
+    appState.liveWorkout = null;
+    saveLiveWorkoutToStorage(null);
+    closeLiveWorkoutOverlay();
+    triggerHaptic("success");
+    showToast("Workout saved & shared to Feed!", { celebrate: durationMinutes >= 45 });
+    setView("feed");
+  } catch (err) {
+    if (finishBtn) {
+      finishBtn.disabled = false;
+      finishBtn.textContent = "Finish";
+    }
+    showToast(`Could not save workout: ${err.message}`);
+  }
+}
+
+/* ============================================================
+   Rendering — FEED VIEW (Compact Cards, Thumbs-Up, Likes, Comments)
+   ============================================================ */
+
+function renderFeedView() {
+  const container = document.getElementById("view-feed");
+  if (!container) return;
+  const me = findMember(appState.meId) || appState.data.members[0];
+  const posts = Array.isArray(appState.data?.feedPosts) ? appState.data.feedPosts : [];
+
+  const cardsHtml = posts.length
+    ? posts
+        .map((post) => {
+          const author = findMember(post.authorMemberId) || { name: "Member", initials: "M", accent: "#007AFF" };
+          const likes = Array.isArray(post.likeMemberIds) ? post.likeMemberIds : [];
+          const comments = Array.isArray(post.comments) ? post.comments : [];
+          const likedByMe = me && likes.includes(me.id);
+          const metrics = Array.isArray(post.metrics) && post.metrics.length
+            ? post.metrics
+            : [{ label: "Time", val: `${post.durationMinutes}m` }];
+          const allEx = Array.isArray(post.exercises) ? post.exercises : [];
+          const previewEx = allEx.slice(0, 3);
+          const extraCount = Math.max(0, allEx.length - previewEx.length);
+
+          const avatarStackHtml = likes
+            .slice(0, 3)
+            .map((lid) => {
+              const lm = findMember(lid);
+              if (!lm) return "";
+              return `<span class="avatar-xs" style="background:${escapeHtml(lm.accent)}">${renderAvatarInner(lm)}</span>`;
+            })
+            .join("");
+
+          return `
+            <article class="glass-card feed-card" data-feed-card="${escapeHtml(post.id)}">
+              <div class="feed-card-head">
+                <button type="button" class="feed-author-btn" data-open-profile="${escapeHtml(author.id)}">
+                  <span class="avatar-md" style="background:${escapeHtml(author.accent)}">${renderAvatarInner(author)}</span>
+                  <div style="min-width:0;">
+                    <div class="feed-author-name">${escapeHtml(author.name)}</div>
+                    <div class="feed-author-sub tabular">Day ${post.day} · ${escapeHtml(relativeTime(post.createdAt))}</div>
+                  </div>
+                </button>
+                <span class="feed-tag-pill" style="--tag-color:${escapeHtml(post.tagColor || "#007aff")};">${escapeHtml(post.tag || "Workout")}</span>
+              </div>
+
+              <div class="feed-title">${escapeHtml(post.title)}</div>
+
+              <div class="feed-metrics-bar tabular">
+                ${metrics
+                  .slice(0, 4)
+                  .map(
+                    (m) => `<span class="feed-metric-pill"><strong>${escapeHtml(m.val)}</strong><span>${escapeHtml(m.label)}</span></span>`
+                  )
+                  .join("")}
+              </div>
+
+              ${
+                previewEx.length
+                  ? `<div class="feed-ex-list">
+                      ${previewEx
+                        .map((ex) => {
+                          const db = findDbExercise(ex.id);
+                          return `
+                            <div class="feed-ex-row">
+                              <span class="feed-ex-left">
+                                ${renderExerciseThumb(db?.ill || "bench", ex.group || db?.group || "Chest", "sm")}
+                                <span>${escapeHtml(ex.name)}</span>
+                              </span>
+                              <span class="feed-ex-best tabular">${escapeHtml(ex.best || "")}</span>
+                            </div>
+                          `;
+                        })
+                        .join("")}
+                      ${
+                        extraCount > 0
+                          ? `<button type="button" class="feed-more-pill" data-open-detail="${escapeHtml(post.id)}">+${extraCount} more</button>`
+                          : ""
+                      }
+                    </div>`
+                  : ""
+              }
+
+              <div class="feed-footer">
+                <div class="feed-footer-left">
+                  <button
+                    type="button"
+                    class="thumb-like-btn ${likedByMe ? "is-liked" : ""}"
+                    data-like-post="${escapeHtml(post.id)}"
+                    aria-label="${likedByMe ? "Remove like" : "Like workout"}"
+                    aria-pressed="${Boolean(likedByMe)}"
+                  >
+                    ${likedByMe ? ICONS.thumbUpSolid : ICONS.thumbUpOutline}
+                  </button>
+                  ${
+                    likes.length
+                      ? `<button type="button" class="likes-count-btn tabular" data-open-likes="${escapeHtml(post.id)}" aria-label="View ${likes.length} likes">
+                          <span class="avatar-stack">${avatarStackHtml}</span>
+                          <span>${likes.length}</span>
+                        </button>`
+                      : `<span class="tabular" style="font-size:12px;color:var(--ink-3);font-weight:600;">0</span>`
+                  }
+                </div>
+                <button type="button" class="comment-trigger-btn tabular" data-open-comments="${escapeHtml(post.id)}">
+                  ${ICONS.comment}
+                  <span>${comments.length}</span>
+                </button>
+              </div>
+            </article>
+          `;
+        })
+        .join("")
+    : `<div class="glass-card empty-state-card">
+        <h3>Your Crew Feed is Ready</h3>
+        <p>Finish a workout from the center Dumbbell button to share your lifts, runs, and milestones with the crew.</p>
+        <button type="button" class="primary-btn" id="feedStartWorkoutBtn" style="margin-top:4px;height:40px;padding:0 18px;">Start Workout</button>
+      </div>`;
+
+  container.innerHTML = `
+    <div class="feed-toolbar">
+      <h2>Feed</h2>
+      <span class="tabular" style="font-size:12px;font-weight:650;color:var(--ink-2);">${posts.length} ${posts.length === 1 ? "workout" : "workouts"}</span>
+    </div>
+    <div class="feed-stack">${cardsHtml}</div>
+  `;
+
+  container.querySelector("#feedStartWorkoutBtn")?.addEventListener("click", () => startLiveWorkout(null));
+
+  container.querySelectorAll("[data-open-profile]").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      openProfileOverlay(btn.dataset.openProfile);
+    });
+  });
+
+  container.querySelectorAll("[data-like-post]").forEach((btn) => {
+    btn.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      if (!me) return;
+      const postId = btn.dataset.likePost;
+      triggerHaptic("light");
+      try {
+        const res = await api(`/api/feed/${encodeURIComponent(postId)}/like`, {
+          method: "POST",
+          body: JSON.stringify({ memberId: me.id }),
+        });
+        if (res?.state) appState.data = res.state;
+        renderFeedView();
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  });
+
+  container.querySelectorAll("[data-open-likes]").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      openLikesSheet(btn.dataset.openLikes);
+    });
+  });
+
+  container.querySelectorAll("[data-open-comments]").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      openCommentsSheet(btn.dataset.openComments);
+    });
+  });
+
+  container.querySelectorAll("[data-open-detail]").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      openWorkoutDetailSheet(btn.dataset.openDetail);
+    });
+  });
+
+  container.querySelectorAll("[data-feed-card]").forEach((card) => {
+    const postId = card.dataset.feedCard;
+    card.addEventListener("dblclick", (ev) => {
+      if (ev.target.closest("button")) return;
+      openWorkoutDetailSheet(postId);
+    });
+  });
+}
+
+function openWorkoutDetailSheet(postId) {
+  const post = (appState.data?.feedPosts || []).find((p) => p.id === postId);
+  if (!post) return;
+  const author = findMember(post.authorMemberId) || { name: "Member", initials: "M", accent: "#007AFF" };
+  const me = findMember(appState.meId);
+  const canDelete = Boolean(me && me.id === post.authorMemberId);
+  const metrics = Array.isArray(post.metrics) && post.metrics.length
+    ? post.metrics
+    : [{ label: "Time", val: `${post.durationMinutes}m` }];
+  const exercises = Array.isArray(post.exercises) ? post.exercises : [];
+
+  const html = `
+    <div class="feed-stack">
+      <div class="feed-metrics-bar tabular">
+        ${metrics
+          .map((m) => `<span class="feed-metric-pill"><strong>${escapeHtml(m.val)}</strong><span>${escapeHtml(m.label)}</span></span>`)
+          .join("")}
+      </div>
+      ${
+        exercises.length
+          ? exercises
+              .map((ex) => {
+                const db = findDbExercise(ex.id);
+                const sets = Array.isArray(ex.setsDetail) ? ex.setsDetail : [];
+                return `
+                  <div class="detail-ex-block">
+                    <div class="detail-ex-head">
+                      ${renderExerciseThumb(db?.ill || "bench", ex.group || db?.group || "Chest", "md")}
+                      <div>
+                        <div style="font-size:14px;font-weight:750;color:var(--ink-1);">${escapeHtml(ex.name)}</div>
+                        <div style="font-size:11.5px;color:var(--ink-2);">${escapeHtml(ex.group || "")}${ex.best ? ` · Best ${escapeHtml(ex.best)}` : ""}</div>
+                      </div>
+                    </div>
+                    ${
+                      sets.length
+                        ? `<div class="detail-sets-chips tabular">${sets.map((s) => `<span class="detail-set-chip">${escapeHtml(s)}</span>`).join("")}</div>`
+                        : ""
+                    }
+                  </div>
+                `;
+              })
+              .join("")
+          : `<p style="font-size:13px;color:var(--ink-2);">No individual exercises recorded for this session.</p>`
+      }
+      ${
+        canDelete
+          ? `<button type="button" class="danger-btn" id="deleteFeedPostBtn" style="align-self:flex-start;margin-top:4px;">${ICONS.trash} Delete Workout</button>`
+          : ""
+      }
+    </div>
+  `;
+
+  openSheet(post.title, `${author.name} · Day ${post.day} · ${relativeTime(post.createdAt)}`, html);
+  document.getElementById("deleteFeedPostBtn")?.addEventListener("click", async () => {
+    if (!window.confirm("Delete this workout post from Feed?")) return;
+    try {
+      const res = await api(`/api/feed/${encodeURIComponent(postId)}`, { method: "DELETE" });
+      if (res?.state) appState.data = res.state;
+      closeSheet();
+      renderFeedView();
+      renderWorkoutsView();
+      showToast("Workout deleted");
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+}
+
+function openLikesSheet(postId) {
+  const post = (appState.data?.feedPosts || []).find((p) => p.id === postId);
+  if (!post) return;
+  const likes = Array.isArray(post.likeMemberIds) ? post.likeMemberIds : [];
+  const html = `
+    <div class="feed-stack">
+      ${
+        likes.length
+          ? likes
+              .map((lid) => {
+                const m = findMember(lid);
+                if (!m) return "";
+                return `
+                  <button type="button" class="people-row" data-like-profile="${escapeHtml(m.id)}">
+                    <span class="people-row-left">
+                      <span class="avatar-md" style="background:${escapeHtml(m.accent)}">${renderAvatarInner(m)}</span>
+                      <span>
+                        <div class="people-row-name">${escapeHtml(m.name)}</div>
+                        <div class="people-row-sub">${escapeHtml(m.currentBook || "75 Soft Crew")}</div>
+                      </span>
+                    </span>
+                    ${ICONS.chevronRight}
+                  </button>
+                `;
+              })
+              .join("")
+          : `<p style="font-size:13px;color:var(--ink-2);text-align:center;padding:12px 0;">No likes yet.</p>`
+      }
+    </div>
+  `;
+  openSheet("Likes", `${likes.length} ${likes.length === 1 ? "person" : "people"}`, html);
+  document.querySelectorAll("[data-like-profile]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      closeSheet();
+      openProfileOverlay(btn.dataset.likeProfile);
+    });
+  });
+}
+
+function openCommentsSheet(postId) {
+  const post = (appState.data?.feedPosts || []).find((p) => p.id === postId);
+  if (!post) return;
+  const me = findMember(appState.meId) || appState.data.members[0];
+  const comments = Array.isArray(post.comments) ? post.comments : [];
+
+  const html = `
+    <div class="feed-stack">
+      ${
+        comments.length
+          ? comments
+              .map((c) => {
+                const a = findMember(c.authorMemberId) || { name: "Member", initials: "M", accent: "#007AFF" };
+                return `
+                  <div class="comment-row">
+                    <button type="button" data-comment-profile="${escapeHtml(a.id)}" style="flex-shrink:0;">
+                      <span class="avatar-sm" style="background:${escapeHtml(a.accent)}">${renderAvatarInner(a)}</span>
+                    </button>
+                    <div class="comment-body">
+                      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                        <button type="button" class="comment-author" data-comment-profile="${escapeHtml(a.id)}">${escapeHtml(a.name)}</button>
+                        <span style="font-size:10.5px;color:var(--ink-3);">${escapeHtml(relativeTime(c.createdAt))}</span>
+                      </div>
+                      <div class="comment-text">${escapeHtml(c.text)}</div>
+                    </div>
+                  </div>
+                `;
+              })
+              .join("")
+          : `<p style="font-size:13px;color:var(--ink-2);text-align:center;padding:10px 0;">No comments yet. Start the thread!</p>`
+      }
+      <form class="comment-form-row" id="feedCommentForm">
+        <input type="text" class="field-input" id="feedCommentInput" maxlength="280" placeholder="Add a comment..." aria-label="Add a comment" />
+        <button type="submit" class="primary-btn" style="height:38px;padding:0 14px;">Post</button>
+      </form>
+    </div>
+  `;
+  openSheet("Comments", post.title, html);
+  const body = document.getElementById("sheetBody");
+  body.querySelectorAll("[data-comment-profile]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      closeSheet();
+      openProfileOverlay(btn.dataset.commentProfile);
+    });
+  });
+  body.querySelector("#feedCommentForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const inp = body.querySelector("#feedCommentInput");
+    const text = String(inp?.value || "").trim();
+    if (!text || !me) return;
+    try {
+      const res = await api(`/api/feed/${encodeURIComponent(postId)}/comments`, {
+        method: "POST",
+        body: JSON.stringify({ authorMemberId: me.id, text }),
+      });
+      if (res?.state) appState.data = res.state;
+      renderFeedView();
+      openCommentsSheet(postId);
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+}
+
+/* ============================================================
+   Rendering — PROFILE TAB & CREWMATE OVERLAY
+   ============================================================ */
+
+function renderProfileView() {
+  const container = document.getElementById("view-profile");
+  if (!container) return;
+  const me = findMember(appState.meId) || appState.data.members[0];
+  if (!me) return;
+  const stats = computeStatsForMember(me.id, getEffectiveActiveDay());
+  const recent = buildMemberRecentWorkouts(me.id);
+
+  container.innerHTML = `
+    <div class="feed-stack">
+      <div class="glass-card profile-hero-card">
+        <div class="profile-hero-top">
+          <div class="avatar-xl" style="background:${escapeHtml(me.accent)}">${renderAvatarInner(me)}</div>
+          <div class="profile-hero-info">
+            <h2>${escapeHtml(me.name)}</h2>
+            <p>${me.currentBook ? `Reading: ${escapeHtml(me.currentBook)}` : "75 Soft Founding Crew"}</p>
+            <div class="profile-photo-actions" style="margin-top:8px;">
+              <label class="ctrl-btn" style="height:30px;cursor:pointer;">
+                Upload Photo
+                <input type="file" id="profilePhotoInput" accept="image/*" hidden />
+              </label>
+              ${
+                me.avatarDataUrl
+                  ? `<button type="button" class="ctrl-btn" id="profileResizePhotoBtn" style="height:30px;">Resize</button>`
+                  : ""
+              }
+            </div>
+          </div>
+        </div>
+
+        <div class="profile-stat-strip tabular">
+          <div class="profile-stat-box"><strong>${stats.perfectDays}</strong><span>Perfect</span></div>
+          <div class="profile-stat-box"><strong>${stats.currentStreak}d</strong><span>Streak</span></div>
+          <div class="profile-stat-box"><strong>${stats.totalWater}L</strong><span>Water</span></div>
+          <div class="profile-stat-box"><strong>${stats.totalPages}</strong><span>Pages</span></div>
+        </div>
+
+        <div class="profile-edit-grid">
+          <div class="profile-edit-field">
+            <label for="profileNameInput">Name</label>
+            <input type="text" class="field-input" id="profileNameInput" maxlength="28" value="${escapeHtml(me.name)}" />
+          </div>
+          <div class="profile-edit-field">
+            <label for="profileBookInput">Current Book</label>
+            <input type="text" class="field-input" id="profileBookInput" maxlength="80" placeholder="Add book title" value="${escapeHtml(me.currentBook || "")}" />
+          </div>
+          <div class="profile-edit-field">
+            <label>Accent Color</label>
+            <div class="swatch-row">
+              ${ACCENTS.map(
+                (hex) => `<button type="button" class="swatch-dot ${me.accent === hex ? "is-active" : ""}" style="background:${hex}" data-profile-accent="${hex}" aria-label="Color ${hex}"></button>`
+              ).join("")}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="glass-card profile-switch-row">
+        <div>
+          <div style="font-size:14px;font-weight:700;color:var(--ink-1);">Active Crew Member</div>
+          <div style="font-size:12px;color:var(--ink-2);">Switch between the 6 friends</div>
+        </div>
+        <button type="button" class="soft-btn" id="switchMemberBtn" style="height:34px;">Switch Member</button>
+      </div>
+
+      <div>
+        <div class="section-subhead"><h3>Recent Workouts</h3></div>
+        ${
+          recent.length
+            ? `<div class="feed-stack">
+                ${recent
+                  .slice(0, 8)
+                  .map(
+                    (item) => `
+                  <button type="button" class="glass-card recent-workout-row" data-prof-post="${item.post ? escapeHtml(item.post.id) : ""}">
+                    <div class="recent-workout-left">
+                      <span class="ex-thumb is-md" style="--ex-accent:${item.kind === "watch" ? "#e11d48" : "#007aff"};">${item.kind === "watch" ? ICONS.heartLine : ICONS.dumbbell}</span>
+                      <div>
+                        <div class="recent-workout-title">${escapeHtml(item.title)}</div>
+                        <div class="recent-workout-meta tabular">${escapeHtml(item.sub || `${item.durationMinutes} min`)}</div>
+                      </div>
+                    </div>
+                    <span class="source-badge ${item.kind === "watch" ? "is-watch" : "is-app"}">${escapeHtml(item.sourceLabel)}</span>
+                  </button>
+                `
+                  )
+                  .join("")}
+              </div>`
+            : `<div class="glass-card empty-state-card"><p>No workouts logged yet.</p></div>`
+        }
+      </div>
+    </div>
+  `;
+
+  container.querySelector("#switchMemberBtn")?.addEventListener("click", () => openIdentitySheet(false));
+
+  const saveProfilePatch = async (patch) => {
+    setSaveStatus("saving", "Saving");
+    try {
+      const res = await api(`/api/members/${encodeURIComponent(me.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      });
+      if (res?.state) appState.data = res.state;
+      setSaveStatus("saved", "Saved");
+      renderHeader();
+      renderProfileView();
+    } catch (err) {
+      setSaveStatus("error", "Error");
+      showToast(err.message);
+    }
+  };
+
+  container.querySelector("#profileNameInput")?.addEventListener("blur", (e) => {
+    const val = e.target.value.trim();
+    if (val && val !== me.name) saveProfilePatch({ name: val });
+  });
+  container.querySelector("#profileBookInput")?.addEventListener("blur", (e) => {
+    const val = e.target.value.trim();
+    if (val !== (me.currentBook || "")) saveProfilePatch({ currentBook: val });
+  });
+  container.querySelectorAll("[data-profile-accent]").forEach((btn) => {
+    btn.addEventListener("click", () => saveProfilePatch({ accent: btn.dataset.profileAccent }));
+  });
+  container.querySelector("#profilePhotoInput")?.addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    openPhotoCropModal(file, {
+      accent: me.accent,
+      onApply: (dataUrl) => {
+        appState.rawPhotoCache[me.id] = file;
+        saveProfilePatch({ avatarDataUrl: dataUrl });
+      },
+    });
+  });
+  container.querySelector("#profileResizePhotoBtn")?.addEventListener("click", () => {
+    const src = appState.rawPhotoCache[me.id] || me.avatarDataUrl;
+    if (!src) return;
+    openPhotoCropModal(src, {
+      accent: me.accent,
+      onApply: (dataUrl) => saveProfilePatch({ avatarDataUrl: dataUrl }),
+    });
+  });
+  container.querySelectorAll("[data-prof-post]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (btn.dataset.profPost) openWorkoutDetailSheet(btn.dataset.profPost);
+    });
+  });
+}
+
+function openProfileOverlay(memberId) {
+  const member = findMember(memberId);
+  const el = document.getElementById("profileOverlay");
+  if (!member || !el) return;
+  const me = findMember(appState.meId);
+  if (me && me.id === member.id) {
+    closeProfileOverlay();
+    setView("profile");
+    return;
+  }
+  appState.profileOverlayMemberId = member.id;
+  const stats = computeStatsForMember(member.id, getEffectiveActiveDay());
+  const recent = buildMemberRecentWorkouts(member.id);
+
+  el.innerHTML = `
+    <div class="overlay-inner">
+      <div class="overlay-topbar">
+        <button type="button" class="ctrl-btn" id="closeProfileOverlayBtn">Back</button>
+        <span class="overlay-title">${escapeHtml(member.name)}</span>
+        <button type="button" class="soft-btn" id="overlayPeekTodayBtn" style="height:32px;font-size:12px;">Peek Today</button>
+      </div>
+
+      <div class="glass-card profile-hero-card">
+        <div class="profile-hero-top">
+          <div class="avatar-xl" style="background:${escapeHtml(member.accent)}">${renderAvatarInner(member)}</div>
+          <div class="profile-hero-info">
+            <h2>${escapeHtml(member.name)}</h2>
+            <p>${member.currentBook ? `Reading: ${escapeHtml(member.currentBook)}` : "75 Soft Crew"}</p>
+          </div>
+        </div>
+        <div class="profile-stat-strip tabular">
+          <div class="profile-stat-box"><strong>${stats.perfectDays}</strong><span>Perfect</span></div>
+          <div class="profile-stat-box"><strong>${stats.currentStreak}d</strong><span>Streak</span></div>
+          <div class="profile-stat-box"><strong>${stats.totalWater}L</strong><span>Water</span></div>
+          <div class="profile-stat-box"><strong>${stats.totalPages}</strong><span>Pages</span></div>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-subhead"><h3>Recent Workouts</h3></div>
+        ${
+          recent.length
+            ? `<div class="feed-stack">
+                ${recent
+                  .slice(0, 10)
+                  .map(
+                    (item) => `
+                  <button type="button" class="glass-card recent-workout-row" data-ov-post="${item.post ? escapeHtml(item.post.id) : ""}">
+                    <div class="recent-workout-left">
+                      <span class="ex-thumb is-md" style="--ex-accent:${item.kind === "watch" ? "#e11d48" : "#007aff"};">${item.kind === "watch" ? ICONS.heartLine : ICONS.dumbbell}</span>
+                      <div>
+                        <div class="recent-workout-title">${escapeHtml(item.title)}</div>
+                        <div class="recent-workout-meta tabular">${escapeHtml(item.sub || `${item.durationMinutes} min`)}</div>
+                      </div>
+                    </div>
+                    <span class="source-badge ${item.kind === "watch" ? "is-watch" : "is-app"}">${escapeHtml(item.sourceLabel)}</span>
+                  </button>
+                `
+                  )
+                  .join("")}
+              </div>`
+            : `<div class="glass-card empty-state-card"><p>No workouts logged yet.</p></div>`
+        }
+      </div>
+    </div>
+  `;
+  lockBodyScroll();
+  el.classList.remove("hidden");
+
+  el.querySelector("#closeProfileOverlayBtn")?.addEventListener("click", closeProfileOverlay);
+  el.querySelector("#overlayPeekTodayBtn")?.addEventListener("click", () => {
+    closeProfileOverlay();
+    appState.selectedMemberId = member.id;
+    appState.allowEditOther = false;
+    setView("today");
+  });
+  el.querySelectorAll("[data-ov-post]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (btn.dataset.ovPost) openWorkoutDetailSheet(btn.dataset.ovPost);
+    });
+  });
+}
+
+function closeProfileOverlay() {
+  const el = document.getElementById("profileOverlay");
+  if (el) el.classList.add("hidden");
+  appState.profileOverlayMemberId = null;
+  unlockBodyScrollIfNoModals();
+}
+
 
 /* ============================================================
    Sheets — First-Go Rename Onboarding, Cheer, Settings
@@ -3080,7 +4597,9 @@ function isAnyModalOpen() {
   const sheetOpen = !document.getElementById("sheetBackdrop")?.classList.contains("hidden");
   const cropOpen = !document.getElementById("photoCropBackdrop")?.classList.contains("hidden");
   const gateOpen = !document.getElementById("passcodeGate")?.classList.contains("hidden");
-  return sheetOpen || cropOpen || gateOpen;
+  const profileOpen = !document.getElementById("profileOverlay")?.classList.contains("hidden");
+  const liveOpen = !document.getElementById("liveWorkoutView")?.classList.contains("hidden");
+  return sheetOpen || cropOpen || gateOpen || profileOpen || liveOpen;
 }
 
 function lockBodyScroll() {
@@ -3102,8 +4621,9 @@ function unlockBodyScrollIfNoModals() {
   window.scrollTo(0, restoreY);
 }
 
-function openSheet(title, subtitle, bodyHtml, { preserveScroll = false, onBeforeClose = null } = {}) {
+function openSheet(title, subtitle, bodyHtml, { preserveScroll = false, onBeforeClose = null, isPicker = false } = {}) {
   const backdrop = document.getElementById("sheetBackdrop");
+  const panel = document.getElementById("sheetPanel");
   const sheetBody = document.getElementById("sheetBody");
   const wasHidden = backdrop.classList.contains("hidden");
   const prevScrollTop = preserveScroll && !wasHidden ? sheetBody.scrollTop : 0;
@@ -3113,6 +4633,7 @@ function openSheet(title, subtitle, bodyHtml, { preserveScroll = false, onBefore
   }
   appState.onSheetBeforeClose = onBeforeClose;
 
+  if (panel) panel.classList.toggle("is-picker", Boolean(isPicker));
   document.getElementById("sheetTitle").textContent = title;
   const subEl = document.getElementById("sheetSubtitle");
   subEl.textContent = subtitle || "";
@@ -3131,6 +4652,7 @@ function closeSheet() {
       beforeClose();
     } catch {}
   }
+  document.getElementById("sheetPanel")?.classList.remove("is-picker");
   document.getElementById("sheetBackdrop").classList.add("hidden");
   unlockBodyScrollIfNoModals();
   appState.lastSheetTrigger?.focus?.({ preventScroll: true });
@@ -4195,7 +5717,9 @@ function renderAll() {
   renderHeader();
   if (appState.view === "today") renderTodayView();
   if (appState.view === "calendar") renderCalendarView();
-  if (appState.view === "crew") renderCrewView();
+  if (appState.view === "workouts") renderWorkoutsView();
+  if (appState.view === "feed") renderFeedView();
+  if (appState.view === "profile") renderProfileView();
 }
 
 function bindEvents() {
@@ -4203,10 +5727,9 @@ function bindEvents() {
     const bar = document.querySelector(".tab-bar");
     const thumb = document.getElementById("tabThumb");
     if (!bar || !thumb) return;
-    const views = ["today", "calendar", "crew"];
+    const views = TAB_VIEWS;
     const buttons = Array.from(bar.querySelectorAll(".tab-btn"));
 
-    // Preserve keyboard activation (Enter/Space sends click with detail === 0)
     buttons.forEach((btn) => {
       btn.addEventListener("click", (ev) => {
         if (ev.detail === 0) setView(btn.dataset.view);
@@ -4216,9 +5739,8 @@ function bindEvents() {
     let activePid = null;
     let rafId = null;
     let pendingX = 0;
-    let barLeft = 0;
-    let slotW = 0;
-    let grabbedActiveTab = true;
+    let barRect = null;
+    let btnMetrics = [];
     let startX = 0;
     let startIdx = 0;
     let startTime = 0;
@@ -4228,9 +5750,28 @@ function bindEvents() {
 
     const clamp = (val, min, max) => Math.max(min, Math.min(max, val));
 
-    const computeRawPos = (clientX) => {
-      if (grabbedActiveTab) return startIdx * slotW + (clientX - startX);
-      return clientX - barLeft - slotW / 2;
+    const measureButtons = () => {
+      barRect = bar.getBoundingClientRect();
+      btnMetrics = buttons.map((b) => ({
+        view: b.dataset.view,
+        left: b.offsetLeft,
+        width: b.offsetWidth,
+        center: b.offsetLeft + b.offsetWidth / 2,
+      }));
+    };
+
+    const idxForClientX = (clientX) => {
+      const localX = clientX - (barRect ? barRect.left : 0);
+      let bestIdx = 0;
+      let bestDist = Infinity;
+      for (let i = 0; i < btnMetrics.length; i += 1) {
+        const d = Math.abs(localX - btnMetrics[i].center);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+      return bestIdx;
     };
 
     const setHover = (idx) => {
@@ -4251,23 +5792,31 @@ function bindEvents() {
 
     const applyFrame = () => {
       rafId = null;
-      if (activePid === null) return;
+      if (activePid === null || !barRect || !btnMetrics.length) return;
       const dx = pendingX - startX;
       if (!didScrub && Math.abs(dx) > 6) didScrub = true;
 
-      const maxPos = 2 * slotW;
-      const rawPos = computeRawPos(pendingX);
-      const damped =
-        rawPos < 0 ? rawPos * 0.22 : rawPos > maxPos ? maxPos + (rawPos - maxPos) * 0.22 : rawPos;
-      thumb.style.transform = `translate3d(${damped.toFixed(2)}px, 0, 0) scale(1.05, 1.08)`;
+      const hoverIdx = idxForClientX(pendingX);
+      const hoverMeta = btnMetrics[hoverIdx];
+      if (didScrub && hoverIdx !== lastHoverIdx) {
+        lastHoverIdx = hoverIdx;
+        setHover(hoverIdx);
+        maybeTickHaptic();
+      }
 
-      if (didScrub) {
-        const hoverIdx = clamp(Math.floor((pendingX - barLeft) / slotW), 0, 2);
-        if (hoverIdx !== lastHoverIdx) {
-          lastHoverIdx = hoverIdx;
-          setHover(hoverIdx);
-          maybeTickHaptic();
-        }
+      if (hoverMeta.view === "workouts") {
+        thumb.classList.add("is-hidden");
+      } else {
+        const localX = pendingX - barRect.left - hoverMeta.width / 2;
+        const firstLeft = btnMetrics[0].left;
+        const lastLeft = btnMetrics[btnMetrics.length - 1].left;
+        const damped =
+          localX < firstLeft
+            ? firstLeft + (localX - firstLeft) * 0.22
+            : localX > lastLeft
+            ? lastLeft + (localX - lastLeft) * 0.22
+            : localX;
+        positionTabThumb(damped, hoverMeta.width);
       }
     };
 
@@ -4296,7 +5845,6 @@ function bindEvents() {
       const dx = endX - startX;
       if (!didScrub && Math.abs(dx) > 6) didScrub = true;
       const elapsed = performance.now() - startTime;
-      const finalRawPos = computeRawPos(endX);
 
       activePid = null;
       detachWindowListeners();
@@ -4311,24 +5859,18 @@ function bindEvents() {
         // Non-fatal on WebKit when capture is already lost
       }
 
-      if (cancelled || slotW <= 0) {
+      if (cancelled || !btnMetrics.length) {
         positionTabThumb(null);
         return;
       }
 
-      let targetIdx = startIdx;
-      if (!didScrub) {
-        targetIdx = clamp(Math.floor((endX - barLeft) / slotW), 0, 2);
-      } else if (Math.abs(dx) >= 26 && elapsed < 320) {
-        const roundedIdx = clamp(Math.round(finalRawPos / slotW), 0, 2);
-        const flickIdx = clamp(startIdx + (dx > 0 ? 1 : -1), 0, 2);
-        targetIdx = roundedIdx !== startIdx ? roundedIdx : flickIdx;
-      } else {
-        targetIdx = clamp(Math.round(finalRawPos / slotW), 0, 2);
+      let targetIdx = idxForClientX(endX);
+      if (didScrub && Math.abs(dx) >= 28 && elapsed < 320 && targetIdx === startIdx) {
+        targetIdx = clamp(startIdx + (dx > 0 ? 1 : -1), 0, views.length - 1);
       }
 
       const nextView = views[targetIdx];
-      if (nextView !== appState.view) {
+      if (nextView && nextView !== appState.view) {
         triggerHaptic("light");
         setView(nextView);
       } else {
@@ -4348,19 +5890,15 @@ function bindEvents() {
 
     bar.addEventListener("pointerdown", (ev) => {
       if (ev.pointerType === "mouse" && ev.button !== 0) return;
-      if (activePid !== null) return; // Ignore second finger / overlapping pointer
+      if (activePid !== null) return;
 
-      const rect = bar.getBoundingClientRect();
-      barLeft = rect.left + 5;
-      slotW = (rect.width - 10) / 3;
-      if (slotW <= 0) return;
+      measureButtons();
+      if (!btnMetrics.length) return;
 
       activePid = ev.pointerId;
       startX = ev.clientX;
       pendingX = ev.clientX;
       startIdx = Math.max(0, views.indexOf(appState.view));
-      const touchedIdx = clamp(Math.floor((ev.clientX - barLeft) / slotW), 0, 2);
-      grabbedActiveTab = touchedIdx === startIdx;
       startTime = performance.now();
       lastHoverIdx = startIdx;
       didScrub = false;
@@ -4377,7 +5915,6 @@ function bindEvents() {
       window.addEventListener("pointercancel", onWindowPointerCancel);
     });
 
-    // Prevent iOS Safari from hijacking a rapid horizontal scrub on the pill to scroll/bounce
     bar.addEventListener(
       "touchmove",
       (ev) => {
@@ -4386,7 +5923,6 @@ function bindEvents() {
       { passive: false }
     );
 
-    // Safety nets so drag state can never freeze if iOS drops capture near the Home Indicator
     bar.addEventListener("lostpointercapture", (ev) => {
       if (ev.pointerId === activePid) finishDrag(ev, true);
     });
@@ -4403,20 +5939,22 @@ function bindEvents() {
       else positionTabThumb(null);
     });
   })();
-  document.getElementById("identityBtn").addEventListener("click", () => openIdentitySheet(false));
-  document.getElementById("settingsBtn").addEventListener("click", () => openSettingsSheet(false));
+
+  document.getElementById("brandHomeBtn")?.addEventListener("click", () => setView("today"));
+  document.getElementById("settingsBtn")?.addEventListener("click", () => openSettingsSheet(false));
   document.getElementById("stickyMiniRing")?.addEventListener("click", () => {
     triggerHaptic("light");
     window.scrollTo({ top: 0, behavior: "smooth" });
   });
-  document.getElementById("sheetCloseBtn").addEventListener("click", closeSheet);
+  document.getElementById("sheetCloseBtn")?.addEventListener("click", closeSheet);
   const sheetBackdrop = document.getElementById("sheetBackdrop");
   const sheetBody = document.getElementById("sheetBody");
   sheetBackdrop.addEventListener("click", (e) => {
     if (e.target.id === "sheetBackdrop") closeSheet();
   });
 
-  // Prevent iOS Safari touch-scroll chaining from L2 sheets to locked L1 background
+  // Prevent iOS Safari touch-scroll chaining from L2 sheets to locked L1 background,
+  // while letting nested .picker-list inside the Exercise Picker scroll smoothly.
   let sheetLastTouchY = 0;
   sheetBackdrop.addEventListener(
     "touchstart",
@@ -4435,16 +5973,17 @@ function bindEvents() {
       const deltaY = currentY - sheetLastTouchY;
       sheetLastTouchY = currentY;
 
+      const scroller = e.target.closest?.(".picker-list") || sheetBody;
       if (!sheetBody.contains(e.target)) {
         e.preventDefault();
         return;
       }
-      const maxScroll = sheetBody.scrollHeight - sheetBody.clientHeight;
+      const maxScroll = scroller.scrollHeight - scroller.clientHeight;
       if (maxScroll <= 1) {
         e.preventDefault();
         return;
       }
-      if ((sheetBody.scrollTop <= 0 && deltaY > 0) || (sheetBody.scrollTop >= maxScroll - 1 && deltaY < 0)) {
+      if ((scroller.scrollTop <= 0 && deltaY > 0) || (scroller.scrollTop >= maxScroll - 1 && deltaY < 0)) {
         e.preventDefault();
       }
     },
@@ -4471,10 +6010,21 @@ function bindEvents() {
     }
     if (!sheetBackdrop.classList.contains("hidden")) {
       closeSheet();
+      return;
+    }
+    const profileEl = document.getElementById("profileOverlay");
+    if (profileEl && !profileEl.classList.contains("hidden")) {
+      closeProfileOverlay();
+      return;
+    }
+    const liveEl = document.getElementById("liveWorkoutView");
+    if (liveEl && !liveEl.classList.contains("hidden")) {
+      closeLiveWorkoutOverlay();
     }
   });
 
-  document.addEventListener("visibilitychange", () => {
+  const handleWakeCheck = () => {
+    checkMidnightRollover();
     if (
       document.visibilityState === "visible" &&
       isNativeIos() &&
@@ -4485,8 +6035,12 @@ function bindEvents() {
     ) {
       syncAppleHealthForDay(appState.selectedDay, { silent: true });
     }
-  });
+  };
+  document.addEventListener("visibilitychange", handleWakeCheck);
+  window.addEventListener("focus", checkMidnightRollover);
+  window.addEventListener("pageshow", checkMidnightRollover);
 }
+
 
 if ("serviceWorker" in navigator && !isNativeCapacitor()) {
   window.addEventListener("load", () => {

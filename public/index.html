@@ -60,14 +60,9 @@
 
     <div class="app-shell">
       <header class="top-bar">
-        <button type="button" class="identity-pill glass-control" id="identityBtn" aria-label="Switch or rename your profile">
-          <span class="avatar-sm" id="meAvatar">Y</span>
-          <span class="identity-meta">
-            <span class="identity-name" id="meName">You</span>
-          </span>
-          <svg class="icon-16 chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M6.5 9.5l5.5 5.5 5.5-5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
+        <button type="button" class="brand-home-btn glass-control" id="brandHomeBtn" aria-label="Go to Today">
+          <img src="/icon-192.png" alt="" width="24" height="24" />
+          <span>75 Soft</span>
         </button>
 
         <div class="top-bar-center">
@@ -118,16 +113,18 @@
             <div class="skel-line skel-bar"></div>
           </div>
         </section>
-        <section class="view" id="view-calendar" aria-label="75-day memory grid"></section>
-        <section class="view" id="view-crew" aria-label="Crew accountability"></section>
+        <section class="view" id="view-calendar" aria-label="75-day tracker and leaderboard"></section>
+        <section class="view" id="view-workouts" aria-label="Workouts"></section>
+        <section class="view" id="view-feed" aria-label="Social workout feed"></section>
+        <section class="view" id="view-profile" aria-label="Your profile"></section>
       </main>
     </div>
 
     <!-- Top Dynamic-Island-style floating toast -->
     <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
-    <!-- Always-present iOS 26 Floating Liquid Glass Tab Bar -->
-    <nav class="tab-bar glass-pill" aria-label="Primary navigation">
+    <!-- Always-present iOS 26 Floating Liquid Glass 5-Slot Tab Bar -->
+    <nav class="tab-bar glass-pill" id="tabBar" aria-label="Primary navigation">
       <div class="tab-thumb" id="tabThumb" aria-hidden="true"></div>
       <button type="button" class="tab-btn is-active" data-view="today" aria-current="page">
         <svg class="icon-20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -143,16 +140,30 @@
         </svg>
         <span>75 Days</span>
       </button>
-      <button type="button" class="tab-btn" data-view="crew">
+      <button type="button" class="tab-btn tab-btn-center" data-view="workouts" aria-label="Workouts">
+        <span class="tab-center-circle" aria-hidden="true">
+          <svg class="icon-22" viewBox="0 0 24 24" fill="none">
+            <path d="M6.5 8.6v6.8M17.5 8.6v6.8M3.5 10.6v2.8M20.5 10.6v2.8M6.5 12h11" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          </svg>
+        </span>
+      </button>
+      <button type="button" class="tab-btn" data-view="feed">
         <svg class="icon-20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <circle cx="9.2" cy="8.6" r="3.2" stroke="currentColor" stroke-width="1.85" />
-          <path d="M3.8 18.8c0-2.8 2.4-4.7 5.4-4.7s5.4 1.9 5.4 4.7" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" />
-          <circle cx="16.6" cy="9.6" r="2.4" stroke="currentColor" stroke-width="1.85" />
-          <path d="M16.2 14.5c2.4 0 4.2 1.4 4.2 3.8" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" />
+          <path d="M4 11.5L12 4l8 7.5M6.5 9.5V19a1.5 1.5 0 001.5 1.5h8a1.5 1.5 0 001.5-1.5V9.5" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
-        <span>Crew</span>
+        <span>Feed</span>
+      </button>
+      <button type="button" class="tab-btn" data-view="profile" aria-label="Profile">
+        <span class="tab-profile-avatar" id="tabProfileAvatar">Y</span>
+        <span>Profile</span>
       </button>
     </nav>
+
+    <!-- Full-screen Crewmate Profile Overlay -->
+    <div class="profile-overlay hidden" id="profileOverlay" role="dialog" aria-modal="true" aria-label="Crew member profile"></div>
+
+    <!-- Full-screen Live Workout Overlay -->
+    <div class="live-overlay hidden" id="liveWorkoutView" role="dialog" aria-modal="true" aria-label="Active workout session"></div>
 
     <!-- Reusable Liquid Glass Bottom Sheet -->
     <div class="sheet-backdrop hidden" id="sheetBackdrop" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
