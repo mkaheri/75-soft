@@ -567,3 +567,39 @@ test("Firestore persists and rehydrates multi-select workoutTypes and Apple Heal
   assert.equal(entry.workouts[1].title, "Upper Body Lift");
   assert.equal(entry.workouts[1].distanceMiles, null);
 });
+
+test("Firestore persists per-member habitOrder across rehydration and reset, and hydrates legacy members to null", async () => {
+  const db = createMockFirestore();
+  const store = await makeStore(db);
+
+  assert.equal(store.getState().members[0].habitOrder, null);
+  await store.mutate(() =>
+    store.updateMember("m_1", { habitOrder: ["mindful", "read", "invalid", "read"] })
+  );
+
+  // Simulate legacy member doc lacking habitOrder
+  const legacyDoc = { ...db._getCollection("members").get("m_2") };
+  delete legacyDoc.habitOrder;
+  db._getCollection("members").set("m_2", legacyDoc);
+
+  let reloaded = await makeStore(db);
+  assert.deepEqual(reloaded.getState().members[0].habitOrder, [
+    "mindful",
+    "read",
+    "workout",
+    "noAlcohol",
+    "water",
+  ]);
+  assert.equal(reloaded.getState().members[1].habitOrder, null);
+
+  await reloaded.mutate(() => reloaded.reset());
+  reloaded = await makeStore(db);
+  assert.deepEqual(reloaded.getState().members[0].habitOrder, [
+    "mindful",
+    "read",
+    "workout",
+    "noAlcohol",
+    "water",
+  ]);
+});
+

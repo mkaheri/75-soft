@@ -379,3 +379,22 @@ test("server supports capacitor://localhost CORS and Authorization Bearer auth",
   }
 });
 
+test("member habitOrder persists across reloads, sanitizes duplicates/unknowns, stays independent, and clears on null", () => {
+  const ctx = makeTempStore();
+  try {
+    ctx.store.updateMember("m_1", {
+      habitOrder: ["water", "workout", "bogus", "water", "read"],
+    });
+    const reloaded = new ChallengeStore(ctx.filePath);
+    const m1 = reloaded.getState().members.find((m) => m.id === "m_1");
+    const m2 = reloaded.getState().members.find((m) => m.id === "m_2");
+    assert.deepEqual(m1.habitOrder, ["water", "workout", "read", "noAlcohol", "mindful"]);
+    assert.equal(m2.habitOrder, null);
+
+    reloaded.updateMember("m_1", { habitOrder: null });
+    const reloadedAgain = new ChallengeStore(ctx.filePath);
+    assert.equal(reloadedAgain.getState().members.find((m) => m.id === "m_1").habitOrder, null);
+  } finally {
+    ctx.cleanup();
+  }
+});

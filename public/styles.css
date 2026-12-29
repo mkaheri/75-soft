@@ -546,7 +546,42 @@ input:focus-visible {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   padding: 5px;
-  background: var(--glass-bg-strong);
+  touch-action: none;
+  cursor: grab;
+  overflow: visible;
+  user-select: none;
+  -webkit-user-select: none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.48) 0%, rgba(255, 255, 255, 0.28) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    0 20px 44px -12px rgba(15, 23, 42, 0.24),
+    0 4px 12px -4px rgba(15, 23, 42, 0.08),
+    inset 0 1.25px 0.8px rgba(255, 255, 255, 0.96),
+    inset 0 -1px 1px rgba(15, 23, 42, 0.05);
+  backdrop-filter: blur(26px) saturate(225%);
+  -webkit-backdrop-filter: blur(26px) saturate(225%);
+}
+
+html[data-theme="dark"] .tab-bar {
+  background: linear-gradient(180deg, rgba(44, 54, 78, 0.52) 0%, rgba(18, 24, 36, 0.34) 100%);
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow:
+    0 22px 46px -12px rgba(0, 0, 0, 0.74),
+    inset 0 1.2px 0.8px rgba(255, 255, 255, 0.34),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.28);
+}
+
+.tab-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(125deg, rgba(255, 255, 255, 0.38) 0%, transparent 40%, rgba(255, 255, 255, 0.14) 100%);
+  pointer-events: none;
+}
+
+.tab-bar.is-dragging {
+  cursor: grabbing;
 }
 
 .tab-thumb {
@@ -556,10 +591,57 @@ input:focus-visible {
   left: 5px;
   width: calc((100% - 10px) / 3);
   border-radius: var(--r-pill);
-  background: var(--glass-bg-sub);
-  border: 1px solid var(--border-hairline);
-  transition: transform 320ms var(--ease-spring);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.90) 0%, rgba(255, 255, 255, 0.58) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.96);
+  box-shadow:
+    0 6px 16px -6px rgba(15, 23, 42, 0.22),
+    0 1px 3px rgba(15, 23, 42, 0.06),
+    inset 0 1.4px 0.8px rgba(255, 255, 255, 1),
+    inset 0 -1.5px 3px rgba(0, 122, 255, 0.10);
+  backdrop-filter: blur(18px) saturate(240%);
+  -webkit-backdrop-filter: blur(18px) saturate(240%);
+  transition: transform 320ms var(--ease-spring), background 160ms ease, box-shadow 160ms ease;
   pointer-events: none;
+  will-change: transform;
+}
+
+html[data-theme="dark"] .tab-thumb {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.12) 100%);
+  border-color: rgba(255, 255, 255, 0.38);
+  box-shadow:
+    0 8px 18px -6px rgba(0, 0, 0, 0.52),
+    inset 0 1.2px 0.8px rgba(255, 255, 255, 0.46),
+    inset 0 -1.5px 4px rgba(10, 132, 255, 0.24);
+}
+
+.tab-thumb::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 16%;
+  right: 16%;
+  height: 36%;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0));
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.tab-thumb.is-dragging {
+  transition: background 140ms ease, box-shadow 140ms ease;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.64) 0%, rgba(255, 255, 255, 0.28) 100%);
+  box-shadow:
+    0 12px 26px -8px rgba(0, 122, 255, 0.32),
+    inset 0 1.6px 1px rgba(255, 255, 255, 1),
+    inset 0 -2px 6px rgba(0, 122, 255, 0.16);
+}
+
+html[data-theme="dark"] .tab-thumb.is-dragging {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.08) 100%);
+  box-shadow:
+    0 14px 30px -8px rgba(10, 132, 255, 0.46),
+    inset 0 1.4px 1px rgba(255, 255, 255, 0.62),
+    inset 0 -2px 6px rgba(10, 132, 255, 0.28);
 }
 
 .tab-btn {
@@ -576,11 +658,20 @@ input:focus-visible {
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--ink-2);
-  transition: color 180ms ease;
+  transition: color 160ms ease, transform 160ms var(--ease-spring);
 }
 
-.tab-btn.is-active {
+.tab-bar.is-dragging .tab-btn {
+  pointer-events: none;
+}
+
+.tab-btn.is-active,
+.tab-btn.is-hovered {
   color: var(--accent-azure);
+}
+
+.tab-btn.is-hovered {
+  transform: scale(1.04);
 }
 
 /* Views */
@@ -3559,9 +3650,208 @@ html[data-theme="dark"] .rank-pill.rank-1 {
   }
   .ticker-collapse,
   .sticky-mini-ring,
-  .ticker-chevron {
+  .ticker-chevron,
+  .tab-thumb,
+  .ticker-card.is-reorder-row,
+  .settings-drag-row {
     transition: none !important;
   }
 }
+
+/* ============================================================
+   Habit Card Reorder Mode + Settings Habit Order List
+   ============================================================ */
+
+.hero-card {
+  touch-action: pan-y;
+}
+
+.rules-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 2px 8px;
+}
+
+.rules-bar-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+
+.rules-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.reorder-pill-btn {
+  height: 28px;
+  padding: 0 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-1);
+}
+
+.reorder-pill-btn.is-primary {
+  background: var(--accent-azure);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 6px 14px -6px rgba(0, 122, 255, 0.55);
+}
+
+.ticker-card.is-hold-active {
+  transform: scale(0.982);
+  border-color: var(--border-active);
+}
+
+.ticker-card.is-reorder-row {
+  padding: 0 10px 0 14px;
+  height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  touch-action: none;
+  cursor: grab;
+  border-radius: 18px;
+  will-change: transform;
+  transition: transform 220ms var(--ease-spring), box-shadow 180ms ease, border-color 180ms ease;
+}
+
+.ticker-card.is-reorder-row.is-dragging {
+  z-index: 30;
+  cursor: grabbing;
+  transition: none !important;
+  background: var(--glass-bg-strong);
+  border-color: var(--accent-azure);
+  box-shadow:
+    0 22px 44px -14px rgba(0, 122, 255, 0.30),
+    0 8px 18px -6px rgba(15, 23, 42, 0.18),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.9);
+}
+
+.reorder-row-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.reorder-row-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reorder-row-right {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.reorder-step-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--glass-bg-sub);
+  border: 1px solid var(--border-hairline);
+  color: var(--ink-2);
+}
+
+.reorder-step-btn:disabled {
+  opacity: 0.28;
+}
+
+.reorder-grab-handle {
+  width: 28px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  color: var(--ink-2);
+  cursor: grab;
+  touch-action: none;
+}
+
+.settings-drag-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-1);
+}
+
+.settings-drag-reset {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-azure);
+}
+
+.settings-drag-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  position: relative;
+}
+
+.settings-drag-row {
+  position: relative;
+  height: 46px;
+  padding: 0 10px 0 12px;
+  border-radius: 14px;
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--border-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  touch-action: none;
+  cursor: grab;
+  will-change: transform;
+  transition: transform 220ms var(--ease-spring), box-shadow 180ms ease, border-color 180ms ease;
+}
+
+.settings-drag-row.is-dragging {
+  z-index: 25;
+  cursor: grabbing;
+  transition: none !important;
+  border-color: var(--accent-azure);
+  box-shadow: 0 16px 32px -12px rgba(0, 122, 255, 0.32);
+}
+
+.settings-drag-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  color: var(--tile-accent);
+  background: color-mix(in srgb, var(--tile-accent) 14%, transparent);
+  flex-shrink: 0;
+}
+
+.settings-drag-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
 
 

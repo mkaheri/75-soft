@@ -34,6 +34,17 @@ function isAutoCollapseEnabled() {
   return localStorage.getItem(STORAGE_AUTO_COLLAPSE_KEY) !== "0";
 }
 
+const STORAGE_HABIT_ORDER_PREFIX = "75soft_habit_order_";
+const DEFAULT_HABIT_ORDER = ["workout", "noAlcohol", "read", "water", "mindful"];
+const HABIT_ORDER_SET = new Set(DEFAULT_HABIT_ORDER);
+const HABIT_META = {
+  workout: { label: "45-Min Exercise", accent: "var(--accent-coral)" },
+  noAlcohol: { label: "No Alcohol", accent: "var(--accent-emerald)" },
+  read: { label: "Read 10 Pages", accent: "var(--accent-amber)" },
+  water: { label: "Drink 3 L Water", accent: "var(--accent-azure)" },
+  mindful: { label: "Mindful Eating", accent: "var(--accent-indigo)" },
+};
+
 const TIME_ZONES = [
   { id: "America/Chicago", label: "Central (CST / CDT)" },
   { id: "America/New_York", label: "Eastern (EST / EDT)" },
@@ -116,6 +127,7 @@ const appState = {
   heroSlideDir: null,
   heroObserver: null,
   heroScrolledOut: false,
+  reorderMode: false,
 };
 
 function syncUrlState() {
@@ -1066,12 +1078,21 @@ function applyTheme(theme) {
   }
 }
 
-function positionTabThumb() {
+function positionTabThumb(dragOffsetPx = null) {
   const thumb = document.getElementById("tabThumb");
+  const bar = document.querySelector(".tab-bar");
   const views = ["today", "calendar", "crew"];
   const idx = Math.max(0, views.indexOf(appState.view));
-  if (thumb) {
-    thumb.style.transform = `translateX(${idx * 100}%)`;
+  if (!thumb) return;
+  if (dragOffsetPx === null) {
+    const slotW = bar ? (bar.getBoundingClientRect().width - 10) / 3 : 0;
+    if (slotW > 0) {
+      thumb.style.transform = `translate3d(${(idx * slotW).toFixed(2)}px, 0, 0)`;
+    } else {
+      thumb.style.transform = `translateX(${idx * 100}%)`;
+    }
+  } else {
+    thumb.style.transform = `translate3d(${dragOffsetPx.toFixed(2)}px, 0, 0) scale(1.06, 1.09)`;
   }
 }
 
@@ -1081,6 +1102,7 @@ function setView(nextView) {
   appState.confirmClearDay = false;
   clearTimeout(appState.confirmClearTimer);
   if (nextView !== "today") {
+    appState.reorderMode = false;
     if (appState.heroObserver) {
       appState.heroObserver.disconnect();
       appState.heroObserver = null;
@@ -1100,6 +1122,188 @@ function setView(nextView) {
   syncUrlState();
   renderAll();
   window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+/* ============================================================
+   Habit Card Reorder (Durable Per-User Firestore + Local Cache)
+   ============================================================ */
+
+function sanitizeHabitOrderClient(raw) {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const seen = new Set();
+  const ordered = [];
+  for (const item of raw) {
+    const key = String(item || "").trim();
+    if (!HABIT_ORDER_SET.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    ordered.push(key);
+  }
+  if (ordered.length === 0) return null;
+  for (const fallbackKey of DEFAULT_HABIT_ORDER) {
+    if (!seen.has(fallbackKey)) ordered.push(fallbackKey);
+  }
+  return ordered;
+}
+
+function getHabitOrderOwner() {
+  return (
+    findMember(appState.meId) ||
+    findMember(appState.selectedMemberId) ||
+    appState.data?.members?.[0] ||
+    null
+  );
+}
+
+function getEffectiveHabitOrder() {
+  const owner = getHabitOrderOwner();
+  if (!owner) return [...DEFAULT_HABIT_ORDER];
+  const fromServer = sanitizeHabitOrderClient(owner.habitOrder);
+  if (fromServer) {
+    try {
+      localStorage.setItem(STORAGE_HABIT_ORDER_PREFIX + owner.id, JSON.stringify(fromServer));
+    } catch {
+      // Ignore storage quota issues
+    }
+    return fromServer;
+  }
+  try {
+    const cachedRaw = localStorage.getItem(STORAGE_HABIT_ORDER_PREFIX + owner.id);
+    if (cachedRaw) {
+      const parsed = sanitizeHabitOrderClient(JSON.parse(cachedRaw));
+      if (parsed) return parsed;
+    }
+  } catch {
+    // Ignore malformed local cache
+  }
+  return [...DEFAULT_HABIT_ORDER];
+}
+
+async function saveHabitOrder(nextIds) {
+  const owner = getHabitOrderOwner();
+  if (!owner) return;
+  const prevOrder = Array.isArray(owner.habitOrder) ? [...owner.habitOrder] : null;
+  const sanitized = nextIds === null ? null : sanitizeHabitOrderClient(nextIds);
+  owner.habitOrder = sanitized ? [...sanitized] : null;
+  try {
+    if (sanitized) {
+      localStorage.setItem(STORAGE_HABIT_ORDER_PREFIX + owner.id, JSON.stringify(sanitized));
+    } else {
+      localStorage.removeItem(STORAGE_HABIT_ORDER_PREFIX + owner.id);
+    }
+  } catch {
+    // Ignore storage quota issues
+  }
+
+  setSaveStatus("saving", "Saving");
+  try {
+    const result = await api(`/api/members/${encodeURIComponent(owner.id)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ habitOrder: sanitized }),
+    });
+    appState.data = result.state;
+    setSaveStatus("saved", "Saved");
+  } catch (err) {
+    owner.habitOrder = prevOrder;
+    try {
+      if (prevOrder) {
+        localStorage.setItem(STORAGE_HABIT_ORDER_PREFIX + owner.id, JSON.stringify(prevOrder));
+      } else {
+        localStorage.removeItem(STORAGE_HABIT_ORDER_PREFIX + owner.id);
+      }
+    } catch {
+      // Ignore storage quota issues
+    }
+    setSaveStatus("error", "Error");
+    showToast(err.message || "Could not save habit order");
+    renderAll();
+  }
+}
+
+function getHabitIconSvg(id) {
+  if (id === "workout") return ICONS.dumbbell;
+  if (id === "noAlcohol") return ICONS.noAlcohol;
+  if (id === "read") return ICONS.book;
+  if (id === "water") return ICONS.droplet;
+  return ICONS.leaf;
+}
+
+function bindPointerDragReorder({ container, itemSelector, idAttr, gap = 10, onReorder }) {
+  if (!container) return;
+  const rows = Array.from(container.querySelectorAll(itemSelector));
+  if (rows.length < 2) return;
+  rows.forEach((el) => {
+    el.addEventListener("pointerdown", (ev) => {
+      if (ev.pointerType === "mouse" && ev.button !== 0) return;
+      if (ev.target.closest("button[data-reorder-step]")) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+
+      const pid = ev.pointerId;
+      const startY = ev.clientY;
+      const fresh = Array.from(container.querySelectorAll(itemSelector));
+      const dragIdx = fresh.indexOf(el);
+      if (dragIdx < 0) return;
+
+      const stride = el.getBoundingClientRect().height + gap;
+      let curIdx = dragIdx;
+      el.classList.add("is-dragging");
+      try {
+        el.setPointerCapture(pid);
+      } catch {
+        // Non-fatal
+      }
+
+      const onMove = (mEv) => {
+        if (mEv.pointerId !== pid) return;
+        const dy = Math.max(
+          -dragIdx * stride,
+          Math.min((fresh.length - 1 - dragIdx) * stride, mEv.clientY - startY)
+        );
+        el.style.transform = `translate3d(0, ${dy.toFixed(1)}px, 0) scale(1.03)`;
+        const nextIdx = Math.max(
+          0,
+          Math.min(fresh.length - 1, Math.round(dragIdx + dy / stride))
+        );
+        if (nextIdx !== curIdx) {
+          curIdx = nextIdx;
+          triggerHaptic("light");
+        }
+        fresh.forEach((other, i) => {
+          if (i === dragIdx) return;
+          let shift = 0;
+          if (dragIdx < curIdx && i > dragIdx && i <= curIdx) shift = -stride;
+          else if (dragIdx > curIdx && i >= curIdx && i < dragIdx) shift = stride;
+          other.style.transform = shift ? `translate3d(0, ${shift.toFixed(1)}px, 0)` : "";
+        });
+      };
+
+      const finish = (eEv) => {
+        if (eEv && eEv.pointerId !== pid) return;
+        el.removeEventListener("pointermove", onMove);
+        el.removeEventListener("pointerup", finish);
+        el.removeEventListener("pointercancel", finish);
+        try {
+          el.releasePointerCapture(pid);
+        } catch {
+          // Non-fatal
+        }
+        el.classList.remove("is-dragging");
+        fresh.forEach((n) => {
+          n.style.transform = "";
+        });
+        if (curIdx !== dragIdx) {
+          const ids = fresh.map((n) => n.dataset[idAttr]);
+          const [moved] = ids.splice(dragIdx, 1);
+          ids.splice(curIdx, 0, moved);
+          onReorder(ids, moved, curIdx);
+        }
+      };
+
+      el.addEventListener("pointermove", onMove);
+      el.addEventListener("pointerup", finish);
+      el.addEventListener("pointercancel", finish);
+    });
+  });
 }
 
 /* ============================================================
@@ -1583,9 +1787,34 @@ function renderTodayView() {
         ? `Cheat meal · ${stats.weekCheats}/${limit} this week`
         : `On track · ${stats.weekCheats}/${limit} cheats`;
 
-      return `
-    <div class="ticker-stack">
-      <!-- 1. 45-Min Exercise -->
+      const activeOrder = getEffectiveHabitOrder();
+      const isReorder = Boolean(appState.reorderMode && !isReadOnly);
+      const grabSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14"/></svg>`;
+      const rulesBarHtml = !isReadOnly
+        ? `
+          <div class="rules-bar">
+            <span class="rules-bar-label">${isReorder ? "Drag to reorder" : "Daily Rules"}</span>
+            <div class="rules-bar-actions">
+              ${
+                isReorder
+                  ? `
+                    <button type="button" class="reorder-pill-btn glass-control" id="resetReorderBtn">Reset</button>
+                    <button type="button" class="reorder-pill-btn glass-control is-primary" id="doneReorderBtn">Done</button>
+                  `
+                  : `
+                    <button type="button" class="reorder-pill-btn glass-control" id="enterReorderBtn">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+                      <span>Reorder</span>
+                    </button>
+                  `
+              }
+            </div>
+          </div>
+        `
+        : "";
+
+      const cardMap = {
+        workout: `<!-- 1. 45-Min Exercise -->
       <article class="ticker-card glass-card ${roClass} ${workoutCol ? "is-collapsed" : ""}" style="--tile-accent: var(--accent-coral);" data-habit-card="workout">
         <div class="ticker-top ${workoutCanCol ? "is-collapsible" : ""}" ${workoutCanCol ? `data-collapse-card="workout" aria-expanded="${!workoutCol}"` : ""}>
           <div class="ticker-heading">
@@ -1644,10 +1873,9 @@ function renderTodayView() {
             ${healthFooterHtml}
           </div>
         </div>
-      </article>
-
-      <!-- 2. No Alcohol -->
-      <article class="ticker-card glass-card ${roClass}" style="--tile-accent: var(--accent-emerald);">
+      </article>`,
+        noAlcohol: `<!-- 2. No Alcohol -->
+      <article class="ticker-card glass-card ${roClass}" style="--tile-accent: var(--accent-emerald);" data-habit-card="noAlcohol">
         <div class="ticker-top">
           <div class="ticker-heading">
             <div class="ticker-icon">${ICONS.noAlcohol}</div>
@@ -1665,9 +1893,8 @@ function renderTodayView() {
             ${disabledAttr}
           >${ICONS.check}</button>
         </div>
-      </article>
-
-      <!-- 3. Read 10 Pages -->
+      </article>`,
+        read: `<!-- 3. Read 10 Pages -->
       <article class="ticker-card glass-card ${roClass} ${readCol ? "is-collapsed" : ""}" style="--tile-accent: var(--accent-amber);" data-habit-card="read">
         <div class="ticker-top ${readCanCol ? "is-collapsible" : ""}" ${readCanCol ? `data-collapse-card="read" aria-expanded="${!readCol}"` : ""}>
           <div class="ticker-heading">
@@ -1728,9 +1955,8 @@ function renderTodayView() {
             </div>
           </div>
         </div>
-      </article>
-
-      <!-- 4. Drink 3 L Water -->
+      </article>`,
+        water: `<!-- 4. Drink 3 L Water -->
       <article class="ticker-card glass-card ${roClass} ${waterCol ? "is-collapsed" : ""}" style="--tile-accent: var(--accent-azure);" data-habit-card="water">
         <div class="water-liquid" id="waterLiquid" style="height:${waterPct}%;" aria-hidden="true"></div>
         <div class="ticker-top ${waterCanCol ? "is-collapsible" : ""}" ${waterCanCol ? `data-collapse-card="water" aria-expanded="${!waterCol}"` : ""}>
@@ -1779,9 +2005,8 @@ function renderTodayView() {
             </div>
           </div>
         </div>
-      </article>
-
-      <!-- 5. Mindful Eating -->
+      </article>`,
+        mindful: `<!-- 5. Mindful Eating -->
       <article class="ticker-card glass-card ${roClass} ${mindfulCol ? "is-collapsed" : ""}" style="--tile-accent: var(--accent-indigo);" data-habit-card="mindful">
         <div class="ticker-top ${mindfulCanCol ? "is-collapsible" : ""}" ${mindfulCanCol ? `data-collapse-card="mindful" aria-expanded="${!mindfulCol}"` : ""}>
           <div class="ticker-heading">
@@ -1832,8 +2057,33 @@ function renderTodayView() {
             }
           </div>
         </div>
-      </article>
-    </div>`;
+      </article>`,
+      };
+
+      const stackInner = isReorder
+        ? activeOrder
+            .map((hid, idx) => {
+              const meta = HABIT_META[hid];
+              return `
+                <div class="ticker-card glass-card is-reorder-row" style="--tile-accent: ${meta.accent};" data-reorder-id="${hid}">
+                  <div class="reorder-row-left">
+                    <div class="ticker-icon" style="width:34px;height:34px;border-radius:11px;">${getHabitIconSvg(hid)}</div>
+                    <span class="reorder-row-title">${escapeHtml(meta.label)}</span>
+                  </div>
+                  <div class="reorder-row-right">
+                    <button type="button" class="reorder-step-btn" data-reorder-step="-1" data-step-id="${hid}" ${idx === 0 ? "disabled" : ""} aria-label="Move up">↑</button>
+                    <button type="button" class="reorder-step-btn" data-reorder-step="1" data-step-id="${hid}" ${idx === activeOrder.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button>
+                    <div class="reorder-grab-handle" aria-hidden="true">${grabSvg}</div>
+                  </div>
+                </div>
+              `;
+            })
+            .join("")
+        : activeOrder.map((hid) => cardMap[hid] || "").join("");
+
+      return `
+    ${rulesBarHtml}
+    <div class="ticker-stack" id="habitReorderStack">${stackInner}</div>`;
     })()}
 
     <div class="note-card glass-card">
@@ -1855,6 +2105,7 @@ function renderTodayView() {
     appState.selectedMemberId = appState.meId;
     appState.allowEditOther = false;
     appState.customWorkoutOpen = false;
+    appState.reorderMode = false;
     renderAll();
   });
 
@@ -2019,13 +2270,104 @@ function renderTodayView() {
       appState.selectedMemberId = nextId;
       appState.allowEditOther = false;
       appState.customWorkoutOpen = false;
+      appState.reorderMode = false;
       renderAll();
     });
   });
 
+  // Reorder Mode controls (active only when viewing own editable log)
+  container.querySelector("#enterReorderBtn")?.addEventListener("click", () => {
+    appState.reorderMode = true;
+    triggerHaptic("medium");
+    showToast("Drag any habit row to reorder");
+    renderTodayView();
+  });
+  container.querySelector("#doneReorderBtn")?.addEventListener("click", () => {
+    appState.reorderMode = false;
+    triggerHaptic("success");
+    showToast("Habit order saved");
+    renderTodayView();
+  });
+  container.querySelector("#resetReorderBtn")?.addEventListener("click", () => {
+    triggerHaptic("light");
+    saveHabitOrder(null);
+    renderTodayView();
+  });
+
+  if (appState.reorderMode && !isReadOnly) {
+    container.querySelectorAll("[data-reorder-step]").forEach((btn) => {
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const id = btn.dataset.stepId;
+        const dir = Number(btn.dataset.reorderStep);
+        const list = getEffectiveHabitOrder();
+        const idx = list.indexOf(id);
+        const nextIdx = idx + dir;
+        if (idx < 0 || nextIdx < 0 || nextIdx >= list.length) return;
+        const [moved] = list.splice(idx, 1);
+        list.splice(nextIdx, 0, moved);
+        triggerHaptic("light");
+        saveHabitOrder(list);
+        renderTodayView();
+      });
+    });
+    bindPointerDragReorder({
+      container: container.querySelector("#habitReorderStack"),
+      itemSelector: "[data-reorder-id]",
+      idAttr: "reorderId",
+      gap: 10,
+      onReorder: (nextIds) => {
+        triggerHaptic("medium");
+        saveHabitOrder(nextIds);
+        renderTodayView();
+      },
+    });
+  }
+
+  // Long-press (~380ms) on any habit card header enters Reorder Mode
+  let swallowLongPressClick = false;
+  if (!appState.reorderMode && !isReadOnly) {
+    container.querySelectorAll("[data-habit-card] .ticker-top").forEach((hdr) => {
+      let pressTimer = null;
+      let startX = 0;
+      let startY = 0;
+      const cardEl = hdr.closest("[data-habit-card]");
+      const cancelPress = () => {
+        clearTimeout(pressTimer);
+        pressTimer = null;
+        cardEl?.classList.remove("is-hold-active");
+      };
+      hdr.addEventListener("pointerdown", (ev) => {
+        if (ev.target.closest("button, input, .check-toggle")) return;
+        startX = ev.clientX;
+        startY = ev.clientY;
+        cardEl?.classList.add("is-hold-active");
+        pressTimer = setTimeout(() => {
+          pressTimer = null;
+          swallowLongPressClick = true;
+          cardEl?.classList.remove("is-hold-active");
+          appState.reorderMode = true;
+          triggerHaptic("medium");
+          showToast("Reorder Mode active — drag to move");
+          renderTodayView();
+        }, 380);
+      });
+      hdr.addEventListener("pointermove", (ev) => {
+        if (!pressTimer) return;
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 8) cancelPress();
+      });
+      hdr.addEventListener("pointerup", cancelPress);
+      hdr.addEventListener("pointercancel", cancelPress);
+    });
+  }
+
   // Expand/collapse completed habit cards (active even in read-only peek mode)
   container.querySelectorAll("[data-collapse-card]").forEach((headerEl) => {
     headerEl.addEventListener("click", (ev) => {
+      if (swallowLongPressClick) {
+        swallowLongPressClick = false;
+        return;
+      }
       if (ev.target.closest(".check-toggle")) return;
       const habitId = headerEl.dataset.collapseCard;
       const cardKey = `${member.id}:${day}:${habitId}`;
@@ -3382,6 +3724,26 @@ function openSettingsSheet(preserveScroll = false) {
             style="${isAutoCollapseEnabled() ? "--accent-amber: var(--accent-azure);" : ""}"
           ><span class="switch-track"></span></button>
         </div>
+        <div class="settings-drag-head">
+          <span>Habit Order</span>
+          <button type="button" class="settings-drag-reset" id="settingsResetOrderBtn">Reset</button>
+        </div>
+        <div class="settings-drag-list" id="settingsHabitOrderList">
+          ${getEffectiveHabitOrder()
+            .map((hid) => {
+              const meta = HABIT_META[hid];
+              return `
+                <div class="settings-drag-row" data-sheet-habit-id="${hid}" style="--tile-accent: ${meta.accent};">
+                  <div class="reorder-row-left">
+                    <div class="settings-drag-icon">${getHabitIconSvg(hid)}</div>
+                    <span style="font-size:13px;font-weight:600;color:var(--ink-1);">${escapeHtml(meta.label)}</span>
+                  </div>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" style="color:var(--ink-3);flex-shrink:0;" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14"/></svg>
+                </div>
+              `;
+            })
+            .join("")}
+        </div>
       </div>
 
       <div class="settings-section">
@@ -3602,6 +3964,25 @@ function openSettingsSheet(preserveScroll = false) {
       applyTheme(btn.dataset.setTheme);
       body.querySelectorAll("[data-set-theme]").forEach((b) => b.classList.toggle("is-active", b === btn));
     });
+  });
+
+  body.querySelector("#settingsResetOrderBtn")?.addEventListener("click", () => {
+    triggerHaptic("light");
+    saveHabitOrder(null);
+    openSettingsSheet(true);
+    if (appState.view === "today") renderTodayView();
+  });
+  bindPointerDragReorder({
+    container: body.querySelector("#settingsHabitOrderList"),
+    itemSelector: "[data-sheet-habit-id]",
+    idAttr: "sheetHabitId",
+    gap: 8,
+    onReorder: (nextIds) => {
+      triggerHaptic("medium");
+      saveHabitOrder(nextIds);
+      openSettingsSheet(true);
+      if (appState.view === "today") renderTodayView();
+    },
   });
 
   body.querySelector("#autoCollapseSwitch")?.addEventListener("click", (e) => {
@@ -3874,9 +4255,114 @@ function renderAll() {
 }
 
 function bindEvents() {
-  document.querySelectorAll(".tab-btn").forEach((btn) => {
-    btn.addEventListener("click", () => setView(btn.dataset.view));
-  });
+  (function bindLiquidGlassTabBar() {
+    const bar = document.querySelector(".tab-bar");
+    const thumb = document.getElementById("tabThumb");
+    if (!bar || !thumb) return;
+    const views = ["today", "calendar", "crew"];
+    const buttons = Array.from(bar.querySelectorAll(".tab-btn"));
+
+    // Preserve keyboard activation (Enter/Space sends click with detail === 0)
+    buttons.forEach((btn) => {
+      btn.addEventListener("click", (ev) => {
+        if (ev.detail === 0) setView(btn.dataset.view);
+      });
+    });
+
+    let pid = null;
+    let startX = 0;
+    let startIdx = 0;
+    let startTime = 0;
+    let slotW = 0;
+    let lastHoverIdx = 0;
+    let didScrub = false;
+
+    const setHover = (idx) => {
+      buttons.forEach((b, i) => b.classList.toggle("is-hovered", i === idx));
+    };
+    const clearHover = () => buttons.forEach((b) => b.classList.remove("is-hovered"));
+
+    bar.addEventListener("pointerdown", (ev) => {
+      if (ev.pointerType === "mouse" && ev.button !== 0) return;
+      const rect = bar.getBoundingClientRect();
+      slotW = (rect.width - 10) / 3;
+      pid = ev.pointerId;
+      startX = ev.clientX;
+      startIdx = Math.max(0, views.indexOf(appState.view));
+      startTime = performance.now();
+      lastHoverIdx = startIdx;
+      didScrub = false;
+      bar.classList.add("is-dragging");
+      thumb.classList.add("is-dragging");
+      try {
+        bar.setPointerCapture(pid);
+      } catch {
+        // Non-fatal
+      }
+    });
+
+    bar.addEventListener("pointermove", (ev) => {
+      if (ev.pointerId !== pid) return;
+      const dx = ev.clientX - startX;
+      if (Math.abs(dx) > 6) didScrub = true;
+      const maxPos = 2 * slotW;
+      const rawPos = startIdx * slotW + dx;
+      const damped =
+        rawPos < 0 ? rawPos * 0.22 : rawPos > maxPos ? maxPos + (rawPos - maxPos) * 0.22 : rawPos;
+      positionTabThumb(damped);
+
+      const rect = bar.getBoundingClientRect();
+      const hoverIdx = Math.max(0, Math.min(2, Math.floor((ev.clientX - (rect.left + 5)) / slotW)));
+      if (didScrub) {
+        setHover(hoverIdx);
+        if (hoverIdx !== lastHoverIdx) {
+          lastHoverIdx = hoverIdx;
+          triggerHaptic("light");
+        }
+      }
+    });
+
+    const release = (ev) => {
+      if (ev.pointerId !== pid) return;
+      const dx = ev.clientX - startX;
+      const elapsed = performance.now() - startTime;
+      const rect = bar.getBoundingClientRect();
+      const relX = ev.clientX - (rect.left + 5);
+
+      bar.classList.remove("is-dragging");
+      thumb.classList.remove("is-dragging");
+      clearHover();
+      try {
+        bar.releasePointerCapture(pid);
+      } catch {
+        // Non-fatal
+      }
+      pid = null;
+
+      let targetIdx = startIdx;
+      if (!didScrub) {
+        targetIdx = Math.max(0, Math.min(2, Math.floor(relX / slotW)));
+      } else if (Math.abs(dx) >= 26 && elapsed < 320) {
+        const roundedIdx = Math.max(0, Math.min(2, Math.round((startIdx * slotW + dx) / slotW)));
+        const flickIdx = Math.max(0, Math.min(2, startIdx + (dx > 0 ? 1 : -1)));
+        targetIdx = roundedIdx !== startIdx ? roundedIdx : flickIdx;
+      } else {
+        targetIdx = Math.max(0, Math.min(2, Math.round((startIdx * slotW + dx) / slotW)));
+      }
+
+      const nextView = views[targetIdx];
+      if (nextView !== appState.view) {
+        triggerHaptic("light");
+        setView(nextView);
+      } else {
+        positionTabThumb(null);
+      }
+    };
+
+    bar.addEventListener("pointerup", release);
+    bar.addEventListener("pointercancel", release);
+    window.addEventListener("resize", () => positionTabThumb(null));
+  })();
   document.getElementById("identityBtn").addEventListener("click", () => openIdentitySheet(false));
   document.getElementById("settingsBtn").addEventListener("click", () => openSettingsSheet(false));
   document.getElementById("stickyMiniRing")?.addEventListener("click", () => {
