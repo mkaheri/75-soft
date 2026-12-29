@@ -560,9 +560,10 @@ input:focus-visible {
 
 .tab-bar {
   position: fixed;
-  left: 50%;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
   bottom: var(--safe-bottom);
-  transform: translate3d(-50%, 0, 0);
   z-index: 40;
   width: min(calc(100% - 24px), 372px);
   height: 62px;
@@ -575,6 +576,7 @@ input:focus-visible {
   overflow: visible;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.34) 100%);
   border: 1px solid rgba(255, 255, 255, 0.80);
   box-shadow:
@@ -629,7 +631,7 @@ html[data-theme="dark"] .tab-bar::before {
     0 1px 3px rgba(15, 23, 42, 0.06),
     inset 0 1.4px 0.8px rgba(255, 255, 255, 1),
     inset 0 -1.5px 3px rgba(0, 122, 255, 0.10);
-  transition: transform 280ms var(--ease-spring), width 220ms var(--ease-spring), opacity 180ms ease, background 160ms ease, box-shadow 160ms ease;
+  transition: transform 240ms var(--ease-spring), opacity 150ms ease;
   pointer-events: none;
   will-change: transform, opacity;
 }
@@ -666,7 +668,7 @@ html[data-theme="dark"] .tab-thumb::after {
 }
 
 .tab-thumb.is-dragging {
-  transition: opacity 120ms ease, background 140ms ease, box-shadow 140ms ease;
+  transition: opacity 90ms ease;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.76) 0%, rgba(255, 255, 255, 0.40) 100%);
   box-shadow:
     0 12px 26px -8px rgba(0, 122, 255, 0.32),
@@ -680,6 +682,15 @@ html[data-theme="dark"] .tab-thumb.is-dragging {
   box-shadow:
     0 12px 26px -8px rgba(10, 132, 255, 0.46),
     inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.tab-bar,
+.tab-bar *,
+.tab-btn {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .tab-btn {
@@ -739,7 +750,7 @@ html[data-theme="dark"] .tab-btn.is-hovered {
     0 12px 24px -8px rgba(0, 102, 230, 0.62),
     0 4px 10px -4px rgba(15, 23, 42, 0.24),
     inset 0 1.5px 1px rgba(255, 255, 255, 0.45);
-  transition: transform 200ms var(--ease-spring), box-shadow 200ms ease, filter 160ms ease;
+  transition: transform 180ms var(--ease-spring);
 }
 
 html[data-theme="dark"] .tab-center-circle {
@@ -753,7 +764,6 @@ html[data-theme="dark"] .tab-center-circle {
 .tab-btn-center.is-active .tab-center-circle,
 .tab-btn-center.is-hovered .tab-center-circle {
   transform: translateY(-9px) scale(1.07);
-  filter: brightness(1.05);
   box-shadow:
     0 16px 30px -8px rgba(0, 102, 230, 0.72),
     0 0 0 3px rgba(0, 122, 255, 0.24),

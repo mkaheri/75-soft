@@ -162,6 +162,7 @@ const appState = {
   pickerSelected: new Set(),
   pickerGroup: "All",
   pickerQuery: "",
+  tabBarDragging: false,
 };
 
 function syncUrlState() {
@@ -169,7 +170,12 @@ function syncUrlState() {
   params.set("tab", appState.view);
   if (appState.selectedDay) params.set("day", String(appState.selectedDay));
   const next = `${window.location.pathname}?${params.toString()}`;
-  window.history.replaceState(null, "", next);
+  if (next === `${window.location.pathname}${window.location.search}`) return;
+  try {
+    window.history.replaceState(null, "", next);
+  } catch {
+    // Non-fatal on iOS Safari when replaceState exceeds 100 calls / 30s
+  }
 }
 
 function readInitialUrlState() {
@@ -1223,30 +1229,57 @@ function positionTabThumb(dragViewOrOffset = null, dragWidthPx = null) {
   const thumb = document.getElementById("tabThumb");
   const bar = document.querySelector(".tab-bar");
   if (!thumb || !bar) return;
+  if (dragViewOrOffset === null && appState.tabBarDragging) return;
   const activeView = appState.view;
   if (typeof dragViewOrOffset === "number") {
-    thumb.classList.remove("is-hidden");
-    if (dragWidthPx && dragWidthPx > 0) thumb.style.width = `${dragWidthPx.toFixed(2)}px`;
-    thumb.style.transform = `translate3d(${dragViewOrOffset.toFixed(2)}px, 0, 0) scale(1.04, 1.06)`;
+    if (thumb.classList.contains("is-hidden")) {
+      thumb.classList.remove("is-hidden");
+    }
+    if (dragWidthPx && dragWidthPx > 0) {
+      const wStr = dragWidthPx.toFixed(1);
+      if (thumb.dataset.w !== wStr) {
+        thumb.dataset.w = wStr;
+        thumb.style.width = `${wStr}px`;
+      }
+    }
+    thumb.style.transform = `translate3d(${dragViewOrOffset.toFixed(1)}px, 0, 0) scale(1.04, 1.06)`;
     return;
   }
   const targetView = typeof dragViewOrOffset === "string" ? dragViewOrOffset : activeView;
-  if (targetView === "workouts") {
-    thumb.classList.add("is-hidden");
-    return;
-  }
   const btn = bar.querySelector(`.tab-btn[data-view="${targetView}"]`);
   if (!btn) return;
+  if (targetView === "workouts") {
+    thumb.classList.add("is-hidden");
+    const baseW = Number(thumb.dataset.w) || btn.offsetWidth;
+    if (baseW > 0) {
+      const centerLeft = btn.offsetLeft + (btn.offsetWidth - baseW) / 2;
+      thumb.style.transform = `translate3d(${centerLeft.toFixed(1)}px, 0, 0)`;
+    }
+    return;
+  }
   const left = btn.offsetLeft;
   const width = btn.offsetWidth;
   if (width > 0) {
-    thumb.style.width = `${width.toFixed(2)}px`;
-    thumb.style.transform = `translate3d(${left.toFixed(2)}px, 0, 0)`;
+    const wStr = width.toFixed(1);
+    if (thumb.dataset.w !== wStr) {
+      thumb.dataset.w = wStr;
+      thumb.style.width = `${wStr}px`;
+    }
+    thumb.style.transform = `translate3d(${left.toFixed(1)}px, 0, 0)`;
     thumb.classList.remove("is-hidden");
   }
 }
 
 function setView(nextView) {
+  if (!TAB_VIEWS.includes(nextView)) return;
+  const changed = nextView !== appState.view;
+  if (!changed) {
+    positionTabThumb();
+    if ((window.scrollY || 0) > 8) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+    return;
+  }
   appState.view = nextView;
   appState.customWorkoutOpen = false;
   appState.confirmClearDay = false;
@@ -1271,7 +1304,7 @@ function setView(nextView) {
   positionTabThumb();
   syncUrlState();
   renderAll();
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  window.scrollTo(0, 0);
 }
 
 /* ============================================================
@@ -1511,11 +1544,15 @@ function renderHeader() {
   if (me) {
     const tabAvatar = document.getElementById("tabProfileAvatar");
     if (tabAvatar) {
-      tabAvatar.innerHTML = renderAvatarInner(me);
-      tabAvatar.style.background = me.accent;
+      const avatarSig = `${me.id}|${me.name || ""}|${me.photo || ""}|${me.accent || ""}`;
+      if (tabAvatar.dataset.avatarSig !== avatarSig) {
+        tabAvatar.dataset.avatarSig = avatarSig;
+        tabAvatar.innerHTML = renderAvatarInner(me);
+        tabAvatar.style.background = me.accent;
+      }
     }
   }
-  positionTabThumb();
+  if (!appState.tabBarDragging) positionTabThumb();
   updateStickyMiniRing();
 }
 
@@ -5730,25 +5767,39 @@ function bindEvents() {
     const views = TAB_VIEWS;
     const buttons = Array.from(bar.querySelectorAll(".tab-btn"));
 
-    buttons.forEach((btn) => {
-      btn.addEventListener("click", (ev) => {
-        if (ev.detail === 0) setView(btn.dataset.view);
-      });
-    });
+    const SCRUB_THRESHOLD_PX = 8;
+    const VERTICAL_ABORT_PX = 34;
+    const VERTICAL_ABORT_RATIO = 2.2;
+    const HAPTIC_THROTTLE_MS = 55;
+    const CLICK_SUPPRESS_MS = 450;
 
-    let activePid = null;
+    let mode = null; // null | "touch" | "mouse"
+    let activeId = null;
     let rafId = null;
     let pendingX = 0;
+    let pendingY = 0;
     let barRect = null;
     let btnMetrics = [];
+    let dragThumbWidth = 0;
     let startX = 0;
+    let startY = 0;
     let startIdx = 0;
     let startTime = 0;
     let lastHoverIdx = 0;
     let didScrub = false;
+    let visualDragging = false;
     let lastHapticAt = 0;
+    let lastHandledGestureAt = -1000;
 
     const clamp = (val, min, max) => Math.max(min, Math.min(max, val));
+
+    const findTouchById = (list, id) => {
+      if (!list) return null;
+      for (let i = 0; i < list.length; i += 1) {
+        if (list[i].identifier === id) return list[i];
+      }
+      return null;
+    };
 
     const measureButtons = () => {
       barRect = bar.getBoundingClientRect();
@@ -5758,14 +5809,17 @@ function bindEvents() {
         width: b.offsetWidth,
         center: b.offsetLeft + b.offsetWidth / 2,
       }));
+      const regularBtn = btnMetrics.find((m) => m.view !== "workouts" && m.width > 0);
+      dragThumbWidth = regularBtn ? regularBtn.width : 68;
     };
 
-    const idxForClientX = (clientX) => {
-      const localX = clientX - (barRect ? barRect.left : 0);
+    const idxForClientX = (clientX, metrics = btnMetrics, rect = barRect) => {
+      if (!metrics.length) return 0;
+      const localX = clientX - (rect ? rect.left : 0);
       let bestIdx = 0;
       let bestDist = Infinity;
-      for (let i = 0; i < btnMetrics.length; i += 1) {
-        const d = Math.abs(localX - btnMetrics[i].center);
+      for (let i = 0; i < metrics.length; i += 1) {
+        const d = Math.abs(localX - metrics[i].center);
         if (d < bestDist) {
           bestDist = d;
           bestIdx = i;
@@ -5784,89 +5838,76 @@ function bindEvents() {
 
     const maybeTickHaptic = () => {
       const now = performance.now();
-      if (now - lastHapticAt >= 45) {
+      if (now - lastHapticAt >= HAPTIC_THROTTLE_MS) {
         lastHapticAt = now;
         triggerHaptic("light");
       }
     };
 
-    const applyFrame = () => {
-      rafId = null;
-      if (activePid === null || !barRect || !btnMetrics.length) return;
-      const dx = pendingX - startX;
-      if (!didScrub && Math.abs(dx) > 6) didScrub = true;
-
-      const hoverIdx = idxForClientX(pendingX);
-      const hoverMeta = btnMetrics[hoverIdx];
-      if (didScrub && hoverIdx !== lastHoverIdx) {
-        lastHoverIdx = hoverIdx;
-        setHover(hoverIdx);
-        maybeTickHaptic();
-      }
-
-      if (hoverMeta.view === "workouts") {
-        thumb.classList.add("is-hidden");
-      } else {
-        const localX = pendingX - barRect.left - hoverMeta.width / 2;
-        const firstLeft = btnMetrics[0].left;
-        const lastLeft = btnMetrics[btnMetrics.length - 1].left;
-        const damped =
-          localX < firstLeft
-            ? firstLeft + (localX - firstLeft) * 0.22
-            : localX > lastLeft
-            ? lastLeft + (localX - lastLeft) * 0.22
-            : localX;
-        positionTabThumb(damped, hoverMeta.width);
-      }
+    const enterVisualDrag = () => {
+      if (visualDragging) return;
+      visualDragging = true;
+      appState.tabBarDragging = true;
+      bar.classList.add("is-dragging");
+      thumb.classList.add("is-dragging");
     };
 
-    const onWindowPointerMove = (ev) => {
-      if (ev.pointerId !== activePid) return;
-      pendingX = ev.clientX;
-      if (rafId === null) {
-        rafId = requestAnimationFrame(applyFrame);
-      }
+    const detachAllWindowListeners = () => {
+      window.removeEventListener("touchmove", onWindowTouchMove);
+      window.removeEventListener("touchend", onWindowTouchEnd);
+      window.removeEventListener("touchcancel", onWindowTouchCancel);
+      window.removeEventListener("pointermove", onWindowMouseMove);
+      window.removeEventListener("pointerup", onWindowMouseUp);
+      window.removeEventListener("pointercancel", onWindowMouseCancel);
     };
 
-    const detachWindowListeners = () => {
-      window.removeEventListener("pointermove", onWindowPointerMove);
-      window.removeEventListener("pointerup", onWindowPointerUp);
-      window.removeEventListener("pointercancel", onWindowPointerCancel);
-    };
-
-    const finishDrag = (ev, cancelled = false) => {
-      if (activePid === null) return;
-      const pidToRelease = activePid;
+    const resetVisualState = () => {
       if (rafId !== null) {
         cancelAnimationFrame(rafId);
         rafId = null;
       }
-      const endX = ev && Number.isFinite(ev.clientX) ? ev.clientX : pendingX;
-      const dx = endX - startX;
-      if (!didScrub && Math.abs(dx) > 6) didScrub = true;
-      const elapsed = performance.now() - startTime;
-
-      activePid = null;
-      detachWindowListeners();
+      mode = null;
+      activeId = null;
+      didScrub = false;
+      visualDragging = false;
+      appState.tabBarDragging = false;
+      detachAllWindowListeners();
       bar.classList.remove("is-dragging");
       thumb.classList.remove("is-dragging");
       clearHover();
-      try {
-        if (bar.hasPointerCapture?.(pidToRelease)) {
-          bar.releasePointerCapture(pidToRelease);
-        }
-      } catch {
-        // Non-fatal on WebKit when capture is already lost
-      }
+    };
 
-      if (cancelled || !btnMetrics.length) {
+    const finishDrag = (endX, cancelled = false, tapBtn = null) => {
+      if (mode === null) return;
+      const wasScrub = didScrub;
+      const sX = startX;
+      const sIdx = startIdx;
+      const sTime = startTime;
+      const metrics = btnMetrics;
+      const rect = barRect;
+      const fallbackX = pendingX;
+      const finalX = Number.isFinite(endX) ? endX : fallbackX;
+      const dx = finalX - sX;
+      const effectiveScrub = wasScrub || Math.abs(dx) >= SCRUB_THRESHOLD_PX;
+      const elapsed = performance.now() - sTime;
+
+      // Always unlock UI state BEFORE triggering navigation or positioning
+      resetVisualState();
+      lastHandledGestureAt = performance.now();
+
+      if (cancelled || !metrics.length) {
         positionTabThumb(null);
         return;
       }
 
-      let targetIdx = idxForClientX(endX);
-      if (didScrub && Math.abs(dx) >= 28 && elapsed < 320 && targetIdx === startIdx) {
-        targetIdx = clamp(startIdx + (dx > 0 ? 1 : -1), 0, views.length - 1);
+      let targetIdx;
+      if (!effectiveScrub && tapBtn?.dataset?.view && views.includes(tapBtn.dataset.view)) {
+        targetIdx = views.indexOf(tapBtn.dataset.view);
+      } else {
+        targetIdx = idxForClientX(finalX, metrics, rect);
+      }
+      if (effectiveScrub && Math.abs(dx) >= 28 && elapsed < 320 && targetIdx === sIdx) {
+        targetIdx = clamp(sIdx + (dx > 0 ? 1 : -1), 0, views.length - 1);
       }
 
       const nextView = views[targetIdx];
@@ -5875,68 +5916,199 @@ function bindEvents() {
         setView(nextView);
       } else {
         positionTabThumb(null);
+        if (!effectiveScrub && (window.scrollY || 0) > 8) {
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }
       }
     };
 
-    const onWindowPointerUp = (ev) => {
-      if (ev.pointerId !== activePid) return;
-      finishDrag(ev, false);
+    const applyFrame = () => {
+      rafId = null;
+      if (mode === null || !barRect || !btnMetrics.length) return;
+      const dx = pendingX - startX;
+      const dy = pendingY - startY;
+
+      if (!didScrub) {
+        if (Math.abs(dy) > VERTICAL_ABORT_PX && Math.abs(dy) > Math.abs(dx) * VERTICAL_ABORT_RATIO) {
+          finishDrag(null, true);
+          return;
+        }
+        if (Math.abs(dx) >= SCRUB_THRESHOLD_PX) {
+          didScrub = true;
+          enterVisualDrag();
+        } else {
+          return;
+        }
+      }
+
+      const hoverIdx = idxForClientX(pendingX);
+      const hoverMeta = btnMetrics[hoverIdx];
+      if (hoverIdx !== lastHoverIdx) {
+        lastHoverIdx = hoverIdx;
+        setHover(hoverIdx);
+        maybeTickHaptic();
+      }
+
+      if (hoverMeta.view === "workouts") {
+        thumb.classList.add("is-hidden");
+      } else {
+        const localX = pendingX - barRect.left - dragThumbWidth / 2;
+        const firstLeft = btnMetrics[0].left;
+        const lastSlot = btnMetrics[btnMetrics.length - 1];
+        const lastLeft = lastSlot.left + lastSlot.width - dragThumbWidth;
+        const damped =
+          localX < firstLeft
+            ? firstLeft + (localX - firstLeft) * 0.22
+            : localX > lastLeft
+            ? lastLeft + (localX - lastLeft) * 0.22
+            : localX;
+        positionTabThumb(damped, dragThumbWidth);
+      }
     };
 
-    const onWindowPointerCancel = (ev) => {
-      if (ev.pointerId !== activePid) return;
-      finishDrag(ev, true);
+    const onWindowTouchMove = (ev) => {
+      if (mode !== "touch") return;
+      const t = findTouchById(ev.touches, activeId);
+      if (!t) {
+        finishDrag(pendingX, false);
+        return;
+      }
+      pendingX = t.clientX;
+      pendingY = t.clientY;
+      if (ev.cancelable) ev.preventDefault();
+      if (rafId === null) {
+        rafId = requestAnimationFrame(applyFrame);
+      }
     };
+
+    const onWindowTouchEnd = (ev) => {
+      if (mode !== "touch") return;
+      const ended = findTouchById(ev.changedTouches, activeId);
+      if (ended) {
+        finishDrag(ended.clientX, false, !didScrub ? ev.target?.closest?.(".tab-btn") : null);
+      } else if (!ev.touches || ev.touches.length === 0) {
+        finishDrag(pendingX, false);
+      }
+    };
+
+    const onWindowTouchCancel = (ev) => {
+      if (mode !== "touch") return;
+      if (findTouchById(ev.changedTouches, activeId) || !ev.touches || ev.touches.length === 0) {
+        finishDrag(null, true);
+      }
+    };
+
+    const onWindowMouseMove = (ev) => {
+      if (mode !== "mouse" || ev.pointerId !== activeId) return;
+      if (ev.buttons === 0) {
+        finishDrag(ev.clientX, false);
+        return;
+      }
+      pendingX = ev.clientX;
+      pendingY = ev.clientY;
+      if (rafId === null) {
+        rafId = requestAnimationFrame(applyFrame);
+      }
+    };
+
+    const onWindowMouseUp = (ev) => {
+      if (mode !== "mouse" || ev.pointerId !== activeId) return;
+      finishDrag(ev.clientX, false, !didScrub ? ev.target?.closest?.(".tab-btn") : null);
+    };
+
+    const onWindowMouseCancel = (ev) => {
+      if (mode !== "mouse" || ev.pointerId !== activeId) return;
+      finishDrag(null, true);
+    };
+
+    buttons.forEach((btn) => {
+      btn.addEventListener("click", (ev) => {
+        if (performance.now() - lastHandledGestureAt < CLICK_SUPPRESS_MS) {
+          ev.preventDefault();
+          return;
+        }
+        setView(btn.dataset.view);
+      });
+    });
+
+    bar.addEventListener(
+      "touchstart",
+      (ev) => {
+        if (ev.touches.length === 1 && mode !== null) {
+          resetVisualState();
+        }
+        if (mode === "touch" && ev.touches.length > 1) return;
+        if (mode === "mouse") resetVisualState();
+
+        const touch = ev.touches.length === 1 ? ev.touches[0] : ev.changedTouches[0];
+        if (!touch) return;
+
+        measureButtons();
+        if (!btnMetrics.length) return;
+
+        mode = "touch";
+        activeId = touch.identifier;
+        startX = touch.clientX;
+        startY = touch.clientY;
+        pendingX = touch.clientX;
+        pendingY = touch.clientY;
+        startIdx = Math.max(0, views.indexOf(appState.view));
+        startTime = performance.now();
+        lastHoverIdx = startIdx;
+        didScrub = false;
+        visualDragging = false;
+
+        window.addEventListener("touchmove", onWindowTouchMove, { passive: false });
+        window.addEventListener("touchend", onWindowTouchEnd, { passive: true });
+        window.addEventListener("touchcancel", onWindowTouchCancel, { passive: true });
+      },
+      { passive: true }
+    );
 
     bar.addEventListener("pointerdown", (ev) => {
+      if (ev.pointerType !== "mouse" && ev.pointerType !== "pen") return;
       if (ev.pointerType === "mouse" && ev.button !== 0) return;
-      if (activePid !== null) return;
+      if (mode !== null) resetVisualState();
 
       measureButtons();
       if (!btnMetrics.length) return;
 
-      activePid = ev.pointerId;
+      mode = "mouse";
+      activeId = ev.pointerId;
       startX = ev.clientX;
+      startY = ev.clientY;
       pendingX = ev.clientX;
+      pendingY = ev.clientY;
       startIdx = Math.max(0, views.indexOf(appState.view));
       startTime = performance.now();
       lastHoverIdx = startIdx;
       didScrub = false;
+      visualDragging = false;
 
-      bar.classList.add("is-dragging");
-      thumb.classList.add("is-dragging");
-      try {
-        bar.setPointerCapture(activePid);
-      } catch {
-        // Non-fatal
+      window.addEventListener("pointermove", onWindowMouseMove);
+      window.addEventListener("pointerup", onWindowMouseUp);
+      window.addEventListener("pointercancel", onWindowMouseCancel);
+    });
+
+    const cancelActiveGesture = () => {
+      if (mode !== null) {
+        resetVisualState();
+        positionTabThumb(null);
+      } else {
+        positionTabThumb(null);
       }
-      window.addEventListener("pointermove", onWindowPointerMove);
-      window.addEventListener("pointerup", onWindowPointerUp);
-      window.addEventListener("pointercancel", onWindowPointerCancel);
-    });
+    };
 
-    bar.addEventListener(
-      "touchmove",
-      (ev) => {
-        if (activePid !== null) ev.preventDefault();
-      },
-      { passive: false }
-    );
-
-    bar.addEventListener("lostpointercapture", (ev) => {
-      if (ev.pointerId === activePid) finishDrag(ev, true);
-    });
-    window.addEventListener("blur", () => {
-      if (activePid !== null) finishDrag(null, true);
-    });
+    window.addEventListener("blur", cancelActiveGesture);
+    window.addEventListener("pagehide", cancelActiveGesture);
+    window.addEventListener("orientationchange", cancelActiveGesture);
+    window.addEventListener("resize", cancelActiveGesture);
+    window.visualViewport?.addEventListener("resize", cancelActiveGesture);
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "hidden" && activePid !== null) {
-        finishDrag(null, true);
+      if (document.visibilityState === "hidden" && mode !== null) {
+        resetVisualState();
+        positionTabThumb(null);
       }
-    });
-    window.addEventListener("resize", () => {
-      if (activePid !== null) finishDrag(null, true);
-      else positionTabThumb(null);
     });
   })();
 
