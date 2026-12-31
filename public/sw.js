@@ -1,4 +1,4 @@
-const CACHE_NAME = "beyond-shell-v15";
+const CACHE_NAME = "beyond-shell-v16";
 const APP_SHELL = [
   "/",
   "/styles.css",

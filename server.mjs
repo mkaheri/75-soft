@@ -13,7 +13,59 @@ import {
   verifyPasscode,
 } from "./lib/store.mjs";
 import { buildCsvExport, pushDayToGoogleSheet } from "./lib/sheets.mjs";
-import { V2Store } from "./lib/v2store.mjs";
+import { V2Store, LEGACY_CREW_ID } from "./lib/v2store.mjs";
+
+function v2PostToV1Post(post, authorMemberId, likeMemberIds = []) {
+  if (!post || !post.id || !authorMemberId) return null;
+  return {
+    id: String(post.id),
+    authorMemberId,
+    day: post.day || 1,
+    title: post.title || "Training Session",
+    tag: post.tag || "Workout",
+    tagColor: post.type === "perfect_day" ? "#2E8B57" : "#E05A3A",
+    iconSlug: post.iconSlug || "strength",
+    durationMinutes: post.durationMinutes || 0,
+    calories: post.calories ?? null,
+    distanceMiles: post.distanceMiles ?? null,
+    avgPace: null,
+    totalVolume: post.totalVolume ?? null,
+    doneSets: post.doneSets || 0,
+    metrics: Array.isArray(post.metrics) ? post.metrics : [],
+    exercises: Array.isArray(post.exercises) ? post.exercises : [],
+    likeMemberIds: Array.isArray(likeMemberIds) ? likeMemberIds : [],
+    comments: [],
+    createdAt: post.createdAt || new Date().toISOString(),
+  };
+}
+
+let legacyCatchupInFlight = null;
+async function reconcileV1FromNewerLegacy() {
+  if (legacyCatchupInFlight) return legacyCatchupInFlight;
+  legacyCatchupInFlight = (async () => {
+    await store.ready();
+    const diff = await v2Store.collectNewerLegacyUpdatesForV1(store.getState());
+    if (!diff) return;
+    await store.mutate(() => {
+      for (const item of diff.entries) {
+        store.syncMirroredEntry(item.memberId, item.day, item.entry);
+      }
+      for (const p of diff.posts) {
+        const mapped = v2PostToV1Post(p.post, p.authorMemberId, p.likeMemberIds);
+        if (mapped) store.syncMirroredFeedPost(mapped);
+      }
+      for (const c of diff.cheers) {
+        store.syncMirroredCheer(c);
+      }
+      for (const pl of diff.plans) {
+        store.syncMirroredTrainingPlan(pl);
+      }
+    });
+  })().finally(() => {
+    legacyCatchupInFlight = null;
+  });
+  return legacyCatchupInFlight;
+}
 
 const AUTH_COOKIE = "75soft_pass";
 const APPLE_TEAM_ID = String(process.env.APPLE_TEAM_ID || "YOUR_APPLE_TEAM_ID").trim();
@@ -354,7 +406,22 @@ const server = http.createServer(async (req, res) => {
       }
       if (pathname === "/api/me" && method === "PATCH") {
         const body = await readJsonBody(req);
-        sendJson(res, 200, await v2Store.updateUser(uid, body));
+        const result = await v2Store.updateUser(uid, body);
+        const legacyMemberId = await v2Store.resolveLegacyMemberId(uid);
+        if (legacyMemberId && result?.user) {
+          const u = result.user;
+          await store.mutate(() =>
+            store.syncMirroredMemberProfile(legacyMemberId, {
+              name: u.displayName,
+              accent: u.accent,
+              avatarDataUrl: u.avatarDataUrl,
+              currentBook: u.currentBook,
+              habitOrder: u.habitOrder,
+              fourthWorkoutSlot: u.fourthWorkoutSlot,
+            })
+          );
+        }
+        sendJson(res, 200, result);
         return;
       }
       if (pathname === "/api/me" && method === "DELETE") {
@@ -403,6 +470,10 @@ const server = http.createServer(async (req, res) => {
           return;
         }
         if (parts.length === 4 && parts[3] === "state" && method === "GET") {
+          if (crewId === LEGACY_CREW_ID) {
+            await store.ready();
+            await v2Store.reconcileLegacyFromV1(store.getState());
+          }
           const dayParam = url.searchParams.get("day");
           sendJson(res, 200, await v2Store.getCrewState(uid, crewId, dayParam));
           return;
@@ -410,12 +481,44 @@ const server = http.createServer(async (req, res) => {
         if (parts.length === 5 && parts[3] === "entries" && method === "PUT") {
           const day = Number(parts[4]);
           const body = await readJsonBody(req);
-          sendJson(res, 200, await v2Store.upsertCrewEntry(uid, crewId, day, body));
+          const result = await v2Store.upsertCrewEntry(uid, crewId, day, body);
+          if (crewId === LEGACY_CREW_ID) {
+            const legacyMemberId = await v2Store.resolveLegacyMemberId(uid);
+            if (legacyMemberId) {
+              await store.mutate(() => {
+                store.syncMirroredEntry(legacyMemberId, result.entry.day, result.entry);
+                if (result.milestonePost) {
+                  const mapped = v2PostToV1Post(result.milestonePost, legacyMemberId, []);
+                  if (mapped) store.syncMirroredFeedPost(mapped);
+                }
+              });
+            }
+          }
+          sendJson(res, 200, result);
           return;
         }
         if (parts.length === 4 && parts[3] === "cheers" && method === "POST") {
           const body = await readJsonBody(req);
-          sendJson(res, 201, await v2Store.addCrewCheer(uid, crewId, body));
+          const result = await v2Store.addCrewCheer(uid, crewId, body);
+          if (crewId === LEGACY_CREW_ID && result?.cheer) {
+            const [fromMemberId, toMemberId] = await Promise.all([
+              v2Store.resolveLegacyMemberId(result.cheer.fromUid),
+              v2Store.resolveLegacyMemberId(result.cheer.toUid),
+            ]);
+            if (fromMemberId && toMemberId) {
+              await store.mutate(() =>
+                store.syncMirroredCheer({
+                  id: result.cheer.id,
+                  fromMemberId,
+                  toMemberId,
+                  day: result.cheer.day,
+                  message: result.cheer.message,
+                  createdAt: result.cheer.createdAt,
+                })
+              );
+            }
+          }
+          sendJson(res, 201, result);
           return;
         }
         if (parts.length === 4 && parts[3] === "leave" && method === "POST") {
@@ -431,32 +534,73 @@ const server = http.createServer(async (req, res) => {
       if (pathname === "/api/feed" && method === "GET") {
         const scope = url.searchParams.get("scope") === "following" ? "following" : "crew";
         const crewId = url.searchParams.get("crewId") || null;
+        if (scope === "crew" && crewId === LEGACY_CREW_ID) {
+          await store.ready();
+          await v2Store.reconcileLegacyFromV1(store.getState());
+        }
         sendJson(res, 200, await v2Store.getFeed(uid, { scope, crewId }));
         return;
       }
       if (/^\/api\/feed\/[^/]+\/kudos$/.test(pathname) && method === "POST") {
         const postId = decodeURIComponent(pathname.split("/")[3]);
-        sendJson(res, 200, await v2Store.toggleFeedKudos(uid, postId));
+        const result = await v2Store.toggleFeedKudos(uid, postId);
+        if (result?.crewId === LEGACY_CREW_ID) {
+          const legacyMemberId = await v2Store.resolveLegacyMemberId(uid);
+          if (legacyMemberId) {
+            await store.mutate(() => store.syncMirroredFeedLike(postId, legacyMemberId, result.cheered));
+          }
+        }
+        sendJson(res, 200, result);
         return;
       }
       if (isV2DeleteFeed) {
         const postId = decodeURIComponent(pathname.split("/")[3]);
-        sendJson(res, 200, await v2Store.deleteFeedPost(uid, postId));
+        const result = await v2Store.deleteFeedPost(uid, postId);
+        if (result?.crewId === LEGACY_CREW_ID) {
+          await store.mutate(() => store.deleteMirroredFeedPost(postId));
+        }
+        sendJson(res, 200, result);
         return;
       }
       if (pathname === "/api/v2/workouts/complete" && method === "POST") {
         const body = await readJsonBody(req);
-        sendJson(res, 201, await v2Store.completeWorkout(uid, body));
+        const result = await v2Store.completeWorkout(uid, body);
+        if (result?.crewId === LEGACY_CREW_ID) {
+          const legacyMemberId = await v2Store.resolveLegacyMemberId(uid);
+          if (legacyMemberId) {
+            await store.mutate(() => {
+              if (result.entry) {
+                store.syncMirroredEntry(legacyMemberId, result.entry.day, result.entry);
+              }
+              if (result.post) {
+                const mapped = v2PostToV1Post(result.post, legacyMemberId, []);
+                if (mapped) store.syncMirroredFeedPost(mapped);
+              }
+            });
+          }
+        }
+        sendJson(res, 201, result);
         return;
       }
       if (pathname === "/api/v2/plans" && method === "GET") {
         const crewId = url.searchParams.get("crewId") || null;
+        if (crewId === LEGACY_CREW_ID) {
+          await store.ready();
+          await v2Store.reconcileLegacyFromV1(store.getState());
+        }
         sendJson(res, 200, await v2Store.listPlans(uid, crewId));
         return;
       }
       if (pathname === "/api/v2/plans" && method === "POST") {
         const body = await readJsonBody(req);
-        sendJson(res, 201, await v2Store.createPlan(uid, body));
+        const result = await v2Store.createPlan(uid, body);
+        if (result?.plan?.crewId === LEGACY_CREW_ID) {
+          const legacyAuthorId = await v2Store.resolveLegacyMemberId(uid);
+          if (legacyAuthorId) {
+            await store.mutate(() => store.syncMirroredTrainingPlan({ ...result.plan, authorId: legacyAuthorId }));
+          }
+        }
+        sendJson(res, 201, result);
         return;
       }
       if (pathname.startsWith("/api/v2/plans/")) {
@@ -464,18 +608,36 @@ const server = http.createServer(async (req, res) => {
         if (parts.length === 5 && parts[3] === "import" && method === "POST") {
           const shareId = decodeURIComponent(parts[4] || "");
           const body = await readJsonBody(req).catch(() => ({}));
-          sendJson(res, 201, await v2Store.importSharedPlan(uid, shareId, body?.crewId || null));
+          const result = await v2Store.importSharedPlan(uid, shareId, body?.crewId || null);
+          if (result?.plan?.crewId === LEGACY_CREW_ID) {
+            const legacyAuthorId = await v2Store.resolveLegacyMemberId(uid);
+            if (legacyAuthorId) {
+              await store.mutate(() => store.syncMirroredTrainingPlan({ ...result.plan, authorId: legacyAuthorId }));
+            }
+          }
+          sendJson(res, 201, result);
           return;
         }
         if (parts.length === 4 && method === "PATCH") {
           const planId = decodeURIComponent(parts[3] || "");
           const body = await readJsonBody(req);
-          sendJson(res, 200, await v2Store.updatePlan(uid, planId, body));
+          const result = await v2Store.updatePlan(uid, planId, body);
+          if (result?.plan?.crewId === LEGACY_CREW_ID) {
+            const legacyAuthorId = await v2Store.resolveLegacyMemberId(uid);
+            if (legacyAuthorId) {
+              await store.mutate(() => store.syncMirroredTrainingPlan({ ...result.plan, authorId: legacyAuthorId }));
+            }
+          }
+          sendJson(res, 200, result);
           return;
         }
         if (parts.length === 4 && method === "DELETE") {
           const planId = decodeURIComponent(parts[3] || "");
-          sendJson(res, 200, await v2Store.deletePlan(uid, planId));
+          const result = await v2Store.deletePlan(uid, planId);
+          if (result?.crewId === LEGACY_CREW_ID) {
+            await store.mutate(() => store.deleteMirroredTrainingPlan(planId));
+          }
+          sendJson(res, 200, result);
           return;
         }
       }
@@ -540,6 +702,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === "/api/state" && method === "GET") {
+      await reconcileV1FromNewerLegacy();
       await store.ready();
       const dayParam = url.searchParams.get("day");
       sendJson(res, 200, store.getStateWithStats(dayParam ? Number(dayParam) : undefined));
@@ -556,6 +719,9 @@ const server = http.createServer(async (req, res) => {
       const day = Number(parts[3]);
       const body = await readJsonBody(req);
       const result = await store.mutate(() => store.upsertEntry(memberId, day, body));
+      if (result?.entry) {
+        await v2Store.mirrorFromV1Entry(memberId, day, result.entry);
+      }
       sendJson(res, 200, result);
       return;
     }
@@ -563,6 +729,9 @@ const server = http.createServer(async (req, res) => {
     if (pathname === "/api/members" && method === "POST") {
       const body = await readJsonBody(req);
       const result = await store.mutate(() => store.addMember(body));
+      if (result?.member) {
+        await v2Store.mirrorFromV1MemberAdded(result.member);
+      }
       sendJson(res, 201, result);
       return;
     }
@@ -576,7 +745,11 @@ const server = http.createServer(async (req, res) => {
       const memberId = decodeURIComponent(parts[2]);
       if (method === "PATCH") {
         const body = await readJsonBody(req);
-        sendJson(res, 200, await store.mutate(() => store.updateMember(memberId, body)));
+        const result = await store.mutate(() => store.updateMember(memberId, body));
+        if (result?.member) {
+          await v2Store.mirrorFromV1MemberUpdated(result.member);
+        }
+        sendJson(res, 200, result);
       } else {
         sendJson(res, 200, await store.mutate(() => store.deleteMember(memberId)));
       }
@@ -585,13 +758,24 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === "/api/cheers" && method === "POST") {
       const body = await readJsonBody(req);
-      sendJson(res, 201, await store.mutate(() => store.addCheer(body)));
+      const result = await store.mutate(() => store.addCheer(body));
+      if (result?.cheer) {
+        await v2Store.mirrorFromV1Cheer(result.cheer);
+      }
+      sendJson(res, 201, result);
       return;
     }
 
     if (pathname === "/api/workouts/complete" && method === "POST") {
       const body = await readJsonBody(req);
-      sendJson(res, 201, await store.mutate(() => store.completeWorkout(body)));
+      const result = await store.mutate(() => store.completeWorkout(body));
+      if (result?.entry && body?.memberId) {
+        await v2Store.mirrorFromV1Entry(String(body.memberId), result.post?.day || body.day || 1, result.entry);
+      }
+      if (result?.post) {
+        await v2Store.mirrorFromV1FeedPost(result.post);
+      }
+      sendJson(res, 201, result);
       return;
     }
 
@@ -600,7 +784,12 @@ const server = http.createServer(async (req, res) => {
       if (parts.length === 4 && parts[3] === "like" && method === "POST") {
         const postId = decodeURIComponent(parts[2]);
         const body = await readJsonBody(req);
-        sendJson(res, 200, await store.mutate(() => store.toggleFeedLike(postId, body?.memberId)));
+        const result = await store.mutate(() => store.toggleFeedLike(postId, body?.memberId));
+        if (result?.post && body?.memberId) {
+          const liked = (result.post.likeMemberIds || []).includes(body.memberId);
+          await v2Store.mirrorFromV1FeedLike(postId, String(body.memberId), liked);
+        }
+        sendJson(res, 200, result);
         return;
       }
       if (parts.length === 4 && parts[3] === "comments" && method === "POST") {
@@ -611,7 +800,9 @@ const server = http.createServer(async (req, res) => {
       }
       if (parts.length === 3 && method === "DELETE") {
         const postId = decodeURIComponent(parts[2]);
-        sendJson(res, 200, await store.mutate(() => store.deleteFeedPost(postId)));
+        const result = await store.mutate(() => store.deleteFeedPost(postId));
+        await v2Store.mirrorFromV1DeleteFeedPost(postId);
+        sendJson(res, 200, result);
         return;
       }
       sendJson(res, 400, { error: "Invalid feed route" });
@@ -622,6 +813,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const result = await store.mutate(() => store.createTrainingPlan(body?.authorId || body?.memberId, body));
       await v2Store.publishSharedPlan(result.plan);
+      await v2Store.mirrorFromV1PlanUpsert(result.plan);
       sendJson(res, 201, result);
       return;
     }
@@ -645,6 +837,7 @@ const server = http.createServer(async (req, res) => {
           })
         );
         await v2Store.publishSharedPlan(result.plan);
+        await v2Store.mirrorFromV1PlanUpsert(result.plan);
         sendJson(res, 201, result);
         return;
       }
@@ -653,6 +846,7 @@ const server = http.createServer(async (req, res) => {
         const body = await readJsonBody(req);
         const result = await store.mutate(() => store.updateTrainingPlan(planId, body));
         await v2Store.publishSharedPlan(result.plan);
+        await v2Store.mirrorFromV1PlanUpsert(result.plan);
         sendJson(res, 200, result);
         return;
       }
@@ -662,6 +856,7 @@ const server = http.createServer(async (req, res) => {
         if (result?.deletedPlan?.shareId) {
           await v2Store.unpublishSharedPlan(result.deletedPlan.shareId);
         }
+        await v2Store.mirrorFromV1PlanDelete(planId);
         sendJson(res, 200, { state: result.state });
         return;
       }

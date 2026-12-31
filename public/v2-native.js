@@ -2280,7 +2280,9 @@ export async function initNativeV2App(ctx) {
             ${
               prof.isSelf
                 ? `<button type="button" class="soft-btn" id="v2EditProfBtn" style="height:34px;font-size:12.5px;">Edit</button>`
-                : `<button type="button" class="${prof.isFollowing ? "soft-btn" : "primary-btn"}" id="v2FollowToggleBtn" style="height:34px;padding:0 14px;font-size:12.5px;">${prof.isFollowing ? "Following" : "Follow"}</button>`
+                : prof.isLegacyPlaceholder
+                  ? `<span class="source-badge is-app">Web Crew</span>`
+                  : `<button type="button" class="${prof.isFollowing ? "soft-btn" : "primary-btn"}" id="v2FollowToggleBtn" style="height:34px;padding:0 14px;font-size:12.5px;">${prof.isFollowing ? "Following" : "Follow"}</button>`
             }
           </div>
 
