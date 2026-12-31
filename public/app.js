@@ -1,5 +1,5 @@
 /* ============================================================
-   75 Soft — Mobile-First Liquid Glass PWA Client
+   Beyond — Mobile-First Liquid Glass PWA Client
    ============================================================ */
 
 import {
@@ -18,6 +18,13 @@ import {
   PRESET_WORKOUTS,
 } from "./exercises.js";
 import { initNativeV2App } from "./v2-native.js";
+import {
+  buildPresetFromPlanSession,
+  renderTrainingPlansSectionHtml,
+  openPlanBuilderSheet,
+  openSharePlanSheet,
+  openSharedPlanImportSheet,
+} from "./plans-ui.js";
 
 const ACCENTS = [
   "#E05A3A",
@@ -182,6 +189,11 @@ const appState = {
   v2LiveHooks: null,
   liveMilestoneFired: false,
   tabBarDragging: false,
+  planTab: "mine",
+  pendingSharePlanId: (() => {
+    const m = window.location.pathname.match(/^\/plan\/([A-Za-z0-9]{4,16})\/?$/);
+    return m ? m[1].toUpperCase() : null;
+  })(),
 };
 
 function syncUrlState() {
@@ -1028,6 +1040,13 @@ async function initApp() {
       closeProfileOverlay,
       setSaveStatus,
       isDayEmpty,
+      plansUi: {
+        buildPresetFromPlanSession,
+        renderTrainingPlansSectionHtml,
+        openPlanBuilderSheet,
+        openSharePlanSheet,
+        openSharedPlanImportSheet,
+      },
     });
     return;
   }
@@ -1135,6 +1154,52 @@ async function loadState() {
   if (isNativeIos() && getAppleHealthPlugin() && isHealthConnected() && appState.selectedDay) {
     syncAppleHealthForDay(appState.selectedDay, { silent: true });
   }
+  maybeOpenPendingSharedPlan();
+}
+
+function buildV1PlansCtx() {
+  return {
+    escapeHtml,
+    openSheet,
+    closeSheet,
+    showToast,
+    triggerHaptic,
+    renderWorkoutIcon,
+    getWorkoutIconSlug,
+    apiUrl,
+    PRESET_WORKOUTS,
+    EXERCISE_DATABASE,
+    EXERCISE_GROUPS,
+    findDbExercise,
+  };
+}
+
+function maybeOpenPendingSharedPlan() {
+  if (!appState.pendingSharePlanId || !appState.meId) return;
+  const shareId = appState.pendingSharePlanId;
+  appState.pendingSharePlanId = null;
+  if (/^\/plan\//.test(window.location.pathname)) {
+    try {
+      window.history.replaceState(null, "", "/");
+    } catch {}
+  }
+  openSharedPlanImportSheet({
+    shareId,
+    ctx: buildV1PlansCtx(),
+    onImport: async (code) => {
+      const res = await api(`/api/plans/import/${encodeURIComponent(code)}`, {
+        method: "POST",
+        body: JSON.stringify({ authorId: appState.meId }),
+      });
+      appState.data = res.state;
+      appState.planTab = "mine";
+      setView("workouts");
+      renderWorkoutsView();
+    },
+    onStartSession: (session, planTitle) => {
+      startLiveWorkout(buildPresetFromPlanSession(session, planTitle));
+    },
+  });
 }
 
 async function connectAppleHealth() {
@@ -1654,7 +1719,7 @@ function updateStickyMiniRing() {
 
 function renderHeader() {
   const ch = appState.data.challenge;
-  document.title = `${ch.title} · Day ${appState.selectedDay}`;
+  document.title = `Beyond · Day ${appState.selectedDay}`;
 
   const me = findMember(appState.meId) || appState.data.members[0];
   if (me) {
@@ -3589,6 +3654,9 @@ function renderWorkoutsView() {
   const recent = buildMemberRecentWorkouts(me.id).filter(
     (item) => srcFilter === "all" || item.kind === srcFilter
   );
+  const allPlans = Array.isArray(appState.data?.trainingPlans) ? appState.data.trainingPlans : [];
+  const myPlans = allPlans.filter((p) => p.authorId === me.id);
+  const crewPlans = allPlans.filter((p) => p.sharedWithCrew);
 
   const resumeBanner = appState.liveWorkout
     ? `
@@ -3613,6 +3681,15 @@ function renderWorkoutsView() {
       </div>
 
       ${resumeBanner}
+
+      ${renderTrainingPlansSectionHtml({
+        myPlans,
+        crewPlans,
+        activeTab: appState.planTab,
+        currentAuthorId: me.id,
+        escapeHtml,
+        renderWorkoutIcon,
+      })}
 
       <div>
         <div class="section-subhead">
@@ -3771,6 +3848,103 @@ function renderWorkoutsView() {
         appState.selectedDay = Number(btn.dataset.recentDay) || activeDay;
         setView("today");
       }
+    });
+  });
+
+  const plansCtx = buildV1PlansCtx();
+  container.querySelectorAll("[data-plan-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      appState.planTab = btn.dataset.planTab === "crew" ? "crew" : "mine";
+      renderWorkoutsView();
+    });
+  });
+  container.querySelectorAll("[data-plan-new-btn]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      openPlanBuilderSheet({
+        existingPlan: null,
+        ctx: plansCtx,
+        onSave: async (payload) => {
+          const res = await api("/api/plans", {
+            method: "POST",
+            body: JSON.stringify({ ...payload, authorId: me.id }),
+          });
+          appState.data = res.state;
+          appState.planTab = "mine";
+          renderWorkoutsView();
+          showToast("Training Plan created!");
+        },
+      });
+    });
+  });
+  container.querySelectorAll("[data-plan-edit-id]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const plan = allPlans.find((p) => p.id === btn.dataset.planEditId);
+      if (!plan) return;
+      openPlanBuilderSheet({
+        existingPlan: plan,
+        ctx: plansCtx,
+        onSave: async (payload) => {
+          const res = await api(`/api/plans/${encodeURIComponent(plan.id)}`, {
+            method: "PATCH",
+            body: JSON.stringify(payload),
+          });
+          appState.data = res.state;
+          renderWorkoutsView();
+          showToast("Training Plan saved");
+        },
+        onDelete: async (planId) => {
+          const res = await api(`/api/plans/${encodeURIComponent(planId)}`, { method: "DELETE" });
+          appState.data = res.state;
+          renderWorkoutsView();
+          showToast("Training Plan deleted");
+        },
+      });
+    });
+  });
+  container.querySelectorAll("[data-plan-share-id]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const plan = allPlans.find((p) => p.id === btn.dataset.planShareId);
+      if (!plan) return;
+      openSharePlanSheet({
+        plan,
+        ctx: plansCtx,
+        isOwner: plan.authorId === me.id,
+        onToggleCrewShare: async (planId, nextShared) => {
+          const res = await api(`/api/plans/${encodeURIComponent(planId)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ sharedWithCrew: nextShared }),
+          });
+          appState.data = res.state;
+          renderWorkoutsView();
+        },
+      });
+    });
+  });
+  container.querySelectorAll("[data-plan-save-copy-share]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const shareId = btn.dataset.planSaveCopyShare;
+      if (!shareId) return;
+      btn.disabled = true;
+      try {
+        const res = await api(`/api/plans/import/${encodeURIComponent(shareId)}`, {
+          method: "POST",
+          body: JSON.stringify({ authorId: me.id }),
+        });
+        appState.data = res.state;
+        appState.planTab = "mine";
+        renderWorkoutsView();
+        showToast("Saved copy to My Plans!");
+      } catch (err) {
+        btn.disabled = false;
+        showToast(err.message || "Could not copy Training Plan");
+      }
+    });
+  });
+  container.querySelectorAll("[data-plan-start-id]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const plan = allPlans.find((p) => p.id === btn.dataset.planStartId);
+      const session = plan?.sessions?.[Number(btn.dataset.planSessionIdx)];
+      if (session) startLiveWorkout(buildPresetFromPlanSession(session, plan.title));
     });
   });
 }
@@ -4029,15 +4203,22 @@ function renderLiveWorkoutOverlay() {
       ${
         lw.exercises.length
           ? `<div class="feed-stack">${exCardsHtml}</div>`
-          : `<div class="glass-card empty-state-card">
-              <h3>Blank Session Ready</h3>
-              <p>Add any combination of strength lifts or running splits from the ${EXERCISE_DATABASE.length}-exercise library.</p>
+          : `<div class="live-empty-stage">
+              <div class="glass-card empty-state-card">
+                <h3>Blank Session Ready</h3>
+                <p>Add any combination of strength lifts or running splits from the ${EXERCISE_DATABASE.length}-exercise library.</p>
+              </div>
+              <button type="button" class="primary-btn live-add-hero-btn" id="openExercisePickerBtn">+ Add Exercise</button>
             </div>`
       }
     </div>
     <div class="live-sticky-footer">
       <div id="liveRestMount" style="display:flex;justify-content:center;"></div>
-      <button type="button" class="primary-btn is-full" id="openExercisePickerBtn" style="height:48px;">+ Add Exercise</button>
+      ${
+        lw.exercises.length
+          ? `<button type="button" class="primary-btn is-full" id="openExercisePickerBtn" style="height:54px;font-size:15.5px;">+ Add Exercise</button>`
+          : ""
+      }
     </div>
   `;
 
@@ -4135,6 +4316,8 @@ function openExercisePickerSheet() {
 }
 
 function renderExercisePickerSheet() {
+  const prevCatRow = document.querySelector("#sheetBody .cat-pills-row");
+  const prevCatScrollLeft = prevCatRow ? prevCatRow.scrollLeft : 0;
   const q = appState.pickerQuery.trim().toLowerCase();
   const group = appState.pickerGroup || "All";
   const filtered = EXERCISE_DATABASE.filter((ex) => {
@@ -4189,6 +4372,10 @@ function renderExercisePickerSheet() {
   });
 
   const body = document.getElementById("sheetBody");
+  const nextCatRow = body.querySelector(".cat-pills-row");
+  if (nextCatRow && prevCatScrollLeft > 0) {
+    nextCatRow.scrollLeft = prevCatScrollLeft;
+  }
   const searchEl = body.querySelector("#pickerSearchInput");
   searchEl?.addEventListener("input", () => {
     appState.pickerQuery = searchEl.value;
@@ -4678,7 +4865,7 @@ function openLikesSheet(postId) {
                       <span class="avatar-md" style="background:${escapeHtml(m.accent)}">${renderAvatarInner(m)}</span>
                       <span>
                         <div class="people-row-name">${escapeHtml(m.name)}</div>
-                        <div class="people-row-sub">${escapeHtml(m.currentBook || "75 Soft Crew")}</div>
+                        <div class="people-row-sub">${escapeHtml(m.currentBook || "Beyond Crew")}</div>
                       </span>
                     </span>
                     ${ICONS.chevronRight}
@@ -4782,7 +4969,7 @@ function renderProfileView() {
           <div class="avatar-xl" style="background:${escapeHtml(me.accent)}">${renderAvatarInner(me)}</div>
           <div class="profile-hero-info">
             <h2>${escapeHtml(me.name)}</h2>
-            <p>${me.currentBook ? `Reading: ${escapeHtml(me.currentBook)}` : "75 Soft Founding Crew"}</p>
+            <p>${me.currentBook ? `Reading: ${escapeHtml(me.currentBook)}` : "Beyond Founding Crew"}</p>
             <div class="profile-photo-actions" style="margin-top:8px;">
               <label class="ctrl-btn" style="height:30px;cursor:pointer;">
                 Upload Photo
@@ -4948,7 +5135,7 @@ function openProfileOverlay(memberId) {
           <div class="avatar-xl" style="background:${escapeHtml(member.accent)}">${renderAvatarInner(member)}</div>
           <div class="profile-hero-info">
             <h2>${escapeHtml(member.name)}</h2>
-            <p>${member.currentBook ? `Reading: ${escapeHtml(member.currentBook)}` : "75 Soft Crew"}</p>
+            <p>${member.currentBook ? `Reading: ${escapeHtml(member.currentBook)}` : "Beyond Crew"}</p>
           </div>
         </div>
         <div class="profile-stat-strip tabular">
@@ -5230,7 +5417,7 @@ function openIdentitySheet(isFirstRun = false) {
       : `<button type="button" class="soft-btn is-full" id="closeProfileDoneBtn">Done</button>`;
 
     openSheet(
-      isFirstRun ? "Welcome to 75 Soft" : "Profile",
+      isFirstRun ? "Welcome to Beyond" : "Profile",
       isFirstRun ? "Pick your name to start." : "",
       `
         <div class="identity-grid">${tiles}${addTile}</div>
@@ -5513,6 +5700,7 @@ function openIdentitySheet(isFirstRun = false) {
           closeSheet();
           renderAll();
           showToast(`Welcome, ${res.member.name}`);
+          maybeOpenPendingSharedPlan();
           return;
         }
 
@@ -5529,6 +5717,7 @@ function openIdentitySheet(isFirstRun = false) {
         closeSheet();
         renderAll();
         showToast(`Signed in as ${target?.name || "You"}`);
+        maybeOpenPendingSharedPlan();
       } catch (err) {
         showToast(err.message);
       } finally {
@@ -6538,11 +6727,13 @@ function bindSharedModalEvents() {
     if (e.target.id === "sheetBackdrop") closeSheet();
   });
 
+  let sheetLastTouchX = 0;
   let sheetLastTouchY = 0;
   sheetBackdrop.addEventListener(
     "touchstart",
     (e) => {
       if (e.touches.length === 1) {
+        sheetLastTouchX = e.touches[0].clientX;
         sheetLastTouchY = e.touches[0].clientY;
       }
     },
@@ -6552,15 +6743,27 @@ function bindSharedModalEvents() {
     "touchmove",
     (e) => {
       if (e.touches.length !== 1) return;
+      const currentX = e.touches[0].clientX;
       const currentY = e.touches[0].clientY;
+      const deltaX = currentX - sheetLastTouchX;
       const deltaY = currentY - sheetLastTouchY;
+      sheetLastTouchX = currentX;
       sheetLastTouchY = currentY;
 
-      const scroller = e.target.closest?.(".picker-list") || sheetBody;
       if (!sheetBody.contains(e.target)) {
         e.preventDefault();
         return;
       }
+
+      const horizScroller = e.target.closest?.(".cat-pills-row, .member-scroller, .plan-days-row, .session-strip");
+      if (horizScroller) {
+        const canScrollX = horizScroller.scrollWidth - horizScroller.clientWidth > 1;
+        if (canScrollX || Math.abs(deltaX) >= Math.abs(deltaY)) {
+          return;
+        }
+      }
+
+      const scroller = e.target.closest?.(".picker-list") || sheetBody;
       const maxScroll = scroller.scrollHeight - scroller.clientHeight;
       if (maxScroll <= 1) {
         e.preventDefault();

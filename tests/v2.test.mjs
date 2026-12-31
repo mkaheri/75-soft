@@ -278,3 +278,125 @@ test("V2 full lifecycle: bootstrap, crews, invites, owner-only entries, legacy c
     await srv.stop();
   }
 });
+
+test("Training Plans: V1 & V2 CRUD, crew toggle, owner-only 403, cross-platform import, AASA /plan/*, and /plan/:shareId fallback", async () => {
+  const srv = await startTempServer();
+  try {
+    // AASA includes /plan/* and /plan/:shareId serves SPA shell
+    const aasa = await srv.req("/.well-known/apple-app-site-association");
+    assert.equal(aasa.status, 200);
+    assert.deepEqual(aasa.json.applinks.details[0].paths, ["/join/*", "/plan/*"]);
+    const planHtml = await srv.req("/plan/TEST1234");
+    assert.equal(planHtml.status, 200);
+    assert.match(planHtml.text, /<title>Beyond<\/title>/);
+
+    // V1 passcode auth
+    const v1Auth = await srv.req("/api/auth/verify", { method: "POST", body: { passcode: "1998" } });
+    const v1Token = v1Auth.json.token;
+
+    // 1. V1 create Training Plan
+    const v1Create = await srv.req("/api/plans", {
+      method: "POST",
+      token: v1Token,
+      body: {
+        authorId: "m_1",
+        title: "V1 Push Pull Legs",
+        subtitle: "45 min minimum",
+        sharedWithCrew: true,
+        sessions: [
+          {
+            dayOfWeek: "Mon",
+            title: "Push Day",
+            iconSlug: "strength",
+            exercises: [{ id: "barbell_bench_press", name: "Barbell Bench Press", group: "Chest", kind: "strength", sets: 3, a: "135", b: "10" }],
+          },
+        ],
+      },
+    });
+    assert.equal(v1Create.status, 201);
+    const v1Plan = v1Create.json.plan;
+    assert.match(v1Plan.shareId, /^[A-Z2-9]{8}$/);
+    assert.ok(v1Create.json.state.trainingPlans.some((p) => p.id === v1Plan.id));
+
+    // Public GET /api/shared-plans/:shareId works without auth
+    const pubV1 = await srv.req(`/api/shared-plans/${v1Plan.shareId}`);
+    assert.equal(pubV1.status, 200);
+    assert.equal(pubV1.json.plan.title, "V1 Push Pull Legs");
+
+    // V1 PATCH updates both V1 state and shared copy
+    const v1Patch = await srv.req(`/api/plans/${v1Plan.id}`, {
+      method: "PATCH",
+      token: v1Token,
+      body: { title: "V1 PPL Updated", sharedWithCrew: false },
+    });
+    assert.equal(v1Patch.status, 200);
+    assert.equal(v1Patch.json.plan.title, "V1 PPL Updated");
+    assert.equal(v1Patch.json.plan.sharedWithCrew, false);
+    assert.equal((await srv.req(`/api/shared-plans/${v1Plan.shareId}`)).json.plan.title, "V1 PPL Updated");
+
+    // 2. V2 users bootstrap + crew
+    const tAlice = "test-uid:u_p_alice:alice@example.com:Alice:apple";
+    const tBob = "test-uid:u_p_bob:bob@example.com:Bob:google";
+    await srv.req("/api/me/bootstrap", { method: "POST", token: tAlice, body: { displayName: "Alice" } });
+    await srv.req("/api/me/bootstrap", { method: "POST", token: tBob, body: { displayName: "Bob" } });
+    const crewRes = await srv.req("/api/crews", { method: "POST", token: tAlice, body: { title: "Plan Crew" } });
+    const crewId = crewRes.json.crew.id;
+    await srv.req(`/api/invites/${crewRes.json.inviteCode}/join`, { method: "POST", token: tBob });
+
+    // Cross-platform import V1 -> V2
+    const v2Imp = await srv.req(`/api/v2/plans/import/${v1Plan.shareId}`, {
+      method: "POST",
+      token: tAlice,
+      body: { crewId },
+    });
+    assert.equal(v2Imp.status, 201);
+    const aliceImported = v2Imp.json.plan;
+    assert.notEqual(aliceImported.shareId, v1Plan.shareId);
+    assert.equal(aliceImported.sharedWithCrew, false);
+
+    // Owner-only 403 guard for Bob on Alice's plan
+    assert.equal(
+      (await srv.req(`/api/v2/plans/${aliceImported.id}`, { method: "PATCH", token: tBob, body: { title: "Hacked" } })).status,
+      403
+    );
+    assert.equal(
+      (await srv.req(`/api/v2/plans/${aliceImported.id}`, { method: "DELETE", token: tBob })).status,
+      403
+    );
+
+    // Toggle crew sharing ON -> Bob sees it in crewPlans
+    const shareOn = await srv.req(`/api/v2/plans/${aliceImported.id}`, {
+      method: "PATCH",
+      token: tAlice,
+      body: { sharedWithCrew: true },
+    });
+    assert.equal(shareOn.status, 200);
+    const bobList = await srv.req(`/api/v2/plans?crewId=${crewId}`, { token: tBob });
+    assert.equal(bobList.status, 200);
+    assert.equal(bobList.json.myPlans.length, 0);
+    assert.ok(bobList.json.crewPlans.some((p) => p.id === aliceImported.id));
+
+    // Cross-platform import V2 -> V1
+    const v1Imp = await srv.req(`/api/plans/import/${aliceImported.shareId}`, {
+      method: "POST",
+      token: v1Token,
+      body: { authorId: "m_2" },
+    });
+    assert.equal(v1Imp.status, 201);
+    assert.equal(v1Imp.json.plan.authorId, "m_2");
+    assert.equal(v1Imp.json.plan.title, "V1 PPL Updated");
+
+    // V1 DELETE removes shared copy (404)
+    const v1Del = await srv.req(`/api/plans/${v1Plan.id}`, { method: "DELETE", token: v1Token });
+    assert.equal(v1Del.status, 200);
+    assert.equal((await srv.req(`/api/shared-plans/${v1Plan.shareId}`)).status, 404);
+    assert.equal(v1Del.json.state.trainingPlans.some((p) => p.id === v1Plan.id), false);
+
+    // V2 DELETE removes plan and shared copy (404)
+    const v2Del = await srv.req(`/api/v2/plans/${aliceImported.id}`, { method: "DELETE", token: tAlice });
+    assert.equal(v2Del.status, 200);
+    assert.equal((await srv.req(`/api/shared-plans/${aliceImported.shareId}`)).status, 404);
+  } finally {
+    await srv.stop();
+  }
+});

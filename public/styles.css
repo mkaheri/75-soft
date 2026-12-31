@@ -4054,6 +4054,7 @@ html[data-theme="dark"] .avatar-stack .avatar-xs {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
   padding-bottom: 12px;
@@ -4061,6 +4062,7 @@ html[data-theme="dark"] .avatar-stack .avatar-xs {
 .sheet-panel.is-picker .sheet-body > * {
   flex: 1 1 auto;
   flex-shrink: 1;
+  min-width: 0;
   min-height: 0;
 }
 
@@ -4298,14 +4300,23 @@ html[data-theme="dark"] .avatar-stack .avatar-xs {
 }
 .cat-pills-row {
   display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
   gap: 6px;
+  width: 100%;
+  max-width: 100%;
   overflow-x: auto;
-  padding: 2px 0 8px;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+  overscroll-behavior-x: contain;
+  padding: 2px 2px 8px;
   scrollbar-width: none;
 }
 .cat-pills-row::-webkit-scrollbar { display: none; }
 .cat-pills-row button {
-  flex-shrink: 0;
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 /* Fix Workout Slot row and Other drawer inside Today card */
@@ -4761,6 +4772,8 @@ html[data-theme="dark"] .detail-set-chip {
   flex-direction: column;
   gap: 9px;
   height: 100%;
+  width: 100%;
+  min-width: 0;
   min-height: 0;
 }
 .picker-list {
@@ -5829,3 +5842,303 @@ html[data-theme="dark"] .v2-oauth-btn.is-apple {
   border-radius: 14px;
   padding: 12px 14px;
 }
+
+/* Beyond Brand Icon (Sign-In & Onboarding) */
+.v2-brand-icon-lg {
+  width: 68px;
+  height: 68px;
+  border-radius: 18px;
+  display: block;
+  object-fit: cover;
+  box-shadow: 0 10px 26px rgba(184, 61, 32, 0.28), 0 2px 6px rgba(28, 25, 23, 0.14);
+}
+
+/* Live Workout Empty Stage — Prominent Centered + Add Exercise CTA */
+.live-empty-stage {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 16px 0 28px;
+  min-height: 220px;
+}
+.live-empty-stage .empty-state-card {
+  width: 100%;
+  text-align: center;
+}
+.live-add-hero-btn {
+  width: 100%;
+  max-width: 280px;
+  height: 58px;
+  border-radius: 18px;
+  font-size: 16.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  box-shadow: 0 12px 28px rgba(224, 90, 58, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.26);
+}
+#liveWorkoutView .overlay-inner {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - 110px);
+}
+
+/* Shareable Training Plans */
+.plan-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 14px 2px 8px;
+}
+.plan-section-head h3 {
+  font-size: 13px;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-2);
+  margin: 0;
+}
+.plan-card {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.plan-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.plan-card-title {
+  font-size: 15.5px;
+  font-weight: 750;
+  color: var(--ink-1);
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+.plan-card-sub {
+  font-size: 12.5px;
+  color: var(--ink-2);
+  margin: 2px 0 0;
+  line-height: 1.35;
+}
+.plan-meta-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.plan-days-row {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+  overscroll-behavior-x: contain;
+  padding: 2px 0 4px;
+  scrollbar-width: none;
+}
+.plan-days-row::-webkit-scrollbar { display: none; }
+.plan-session-chip {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 126px;
+  max-width: 170px;
+  padding: 9px 11px;
+  border-radius: 14px;
+  border: 1px solid var(--border-hairline);
+  background: var(--glass-bg-sub);
+  color: var(--ink-1);
+  text-align: left;
+  transition: transform 140ms var(--ease-ios), border-color 140ms var(--ease-ios);
+}
+.plan-session-chip:active {
+  transform: scale(0.97);
+}
+.plan-session-chip-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.plan-session-day {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--brand-ink);
+}
+.plan-session-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  width: 100%;
+}
+.plan-session-count {
+  font-size: 11px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.plan-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.plan-card-actions .ctrl-btn {
+  height: 36px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+.plan-share-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.btn-imessage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 48px;
+  border-radius: 14px;
+  border: 0;
+  background: #2E8B57;
+  color: #FFFFFF;
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: none;
+  box-shadow: 0 8px 20px rgba(46, 139, 87, 0.28);
+}
+html[data-theme="dark"] .btn-imessage {
+  background: #34D399;
+  color: #0D0B0A;
+}
+.plan-builder-session {
+  border-radius: 16px;
+  border: 1px solid var(--border-hairline);
+  background: var(--glass-bg-sub);
+  padding: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.plan-builder-ex-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 11px;
+  background: var(--glass-bg);
+  border: 1px solid var(--border-hairline);
+}
+.plan-builder-ex-meta {
+  min-width: 0;
+  flex: 1;
+}
+.plan-builder-ex-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plan-builder-ex-inputs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.plan-mini-input {
+  width: 44px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--border-hairline);
+  background: var(--glass-bg-strong);
+  color: var(--ink-1);
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 0 3px;
+}
+.plan-share-preview {
+  padding: 11px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border-hairline);
+  background: var(--glass-bg-sub);
+  font-size: 12.5px;
+  line-height: 1.48;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  max-height: 160px;
+  overflow-y: auto;
+}
+.plan-empty-card {
+  padding: 16px 14px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.plan-empty-card p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-2);
+  line-height: 1.4;
+}
+.v2-leaderboard-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.v2-lb-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1px solid var(--border-hairline);
+  background: var(--glass-bg);
+  text-align: left;
+  width: 100%;
+}
+.v2-lb-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.v2-lb-rank {
+  width: 22px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink-2);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.v2-lb-rank.is-top { color: var(--brand-ink); }
+.v2-lb-score {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--ink-1);
+  font-variant-numeric: tabular-nums;
+}
+

@@ -1,11 +1,12 @@
 /* ============================================================
-   75 Soft V2 — Native iOS App Module (Theme 2: Warm Terracotta)
+   Beyond V2 — Native iOS App Module (Theme 2: Warm Terracotta)
    Activated ONLY when Capacitor.isNativePlatform() === true.
    Web PWA continues to run V1 passcode + friend data untouched.
    ============================================================ */
 
 const INVITE_ORIGIN = "https://seventy-five-soft.cloud.run";
 const PENDING_INVITE_KEY = "75soft_v2_pending_invite";
+const PENDING_PLAN_KEY = "75soft_v2_pending_plan";
 
 const V2_TAB_ICONS = {
   home: `<svg class="icon-20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 11.2L12 4l8 7.2V19a1.8 1.8 0 01-1.8 1.8H5.8A1.8 1.8 0 014 19v-7.8z" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round"/><path d="M9.5 20.8V14.5h5v6.3" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round"/></svg>`,
@@ -50,6 +51,19 @@ function extractJoinCodeFromUrl(urlStr) {
   } catch {
     const m = String(urlStr).match(/\/join\/([A-Za-z0-9-]{4,10})/);
     if (m) return normalizeInviteCode(m[1]);
+  }
+  return "";
+}
+
+function extractPlanShareIdFromUrl(urlStr) {
+  if (!urlStr) return "";
+  try {
+    const u = new URL(urlStr, window.location.origin);
+    const m = u.pathname.match(/\/plan\/([A-Za-z0-9]{4,16})/);
+    if (m) return m[1].toUpperCase();
+  } catch {
+    const m = String(urlStr).match(/\/plan\/([A-Za-z0-9]{4,16})/);
+    if (m) return m[1].toUpperCase();
   }
   return "";
 }
@@ -226,6 +240,7 @@ export async function initNativeV2App(ctx) {
     PRESET_WORKOUTS,
     EXERCISE_GROUPS,
     EXERCISE_DATABASE,
+    findDbExercise,
     PINNED_WORKOUT_TAGS,
     OTHER_WORKOUT_SUGGESTIONS,
     formatElapsedClock,
@@ -248,6 +263,7 @@ export async function initNativeV2App(ctx) {
     lockBodyScroll,
     unlockBodyScrollIfNoModals,
     setSaveStatus,
+    plansUi,
   } = ctx;
 
   const state = {
@@ -258,8 +274,10 @@ export async function initNativeV2App(ctx) {
     crewState: null,
     feedPosts: [],
     feedScope: "crew", // "following" | "crew"
-    tab: "home", // "home" | "feed" | "workouts"
+    tab: "today", // "today" | "calendar" | "workouts" | "feed" | "profile"
     selectedDay: 1,
+    calendarMemberUid: null,
+    lbSort: "today", // "today" | "streak" | "overall"
     peekUid: null,
     expandedCards: {},
     healthDrawerOpen: {},
@@ -272,7 +290,12 @@ export async function initNativeV2App(ctx) {
     libGroup: "All",
     libQuery: "",
     recentFilter: "all",
+    myPlans: [],
+    crewPlans: [],
+    planTab: "mine",
+    selfProfile: null,
     pendingInviteCode: extractJoinCodeFromUrl(window.location.href) || sessionStorage.getItem(PENDING_INVITE_KEY) || "",
+    pendingSharePlanId: extractPlanShareIdFromUrl(window.location.href) || sessionStorage.getItem(PENDING_PLAN_KEY) || "",
     onboardMode: "home", // "home" | "create" | "join" | "legacy"
     tabBarBound: false,
     chromeReady: false,
@@ -282,6 +305,9 @@ export async function initNativeV2App(ctx) {
 
   if (state.pendingInviteCode) {
     sessionStorage.setItem(PENDING_INVITE_KEY, state.pendingInviteCode);
+  }
+  if (state.pendingSharePlanId) {
+    sessionStorage.setItem(PENDING_PLAN_KEY, state.pendingSharePlanId);
   }
 
   /* ---------- Auth & API Layer ---------- */
@@ -347,8 +373,8 @@ export async function initNativeV2App(ctx) {
     el.innerHTML = `
       <div class="v2-auth-shell">
         <div class="v2-auth-brand">
-          <div class="v2-squircle-75" aria-hidden="true">75</div>
-          <h1 class="v2-auth-title">75 Soft</h1>
+          <img src="/icon-192.png" alt="Beyond" class="v2-brand-icon-lg" width="68" height="68" />
+          <h1 class="v2-auth-title">Beyond</h1>
           <p class="v2-auth-sub">Warm accountability with your crew — 5 daily habits, flexible 45m+ workouts, and real Apple Watch sync.</p>
         </div>
         <div class="v2-auth-card glass-card">
@@ -547,7 +573,7 @@ export async function initNativeV2App(ctx) {
     el.innerHTML = `
       <div class="v2-auth-shell">
         <div class="v2-auth-brand">
-          <div class="v2-squircle-75" aria-hidden="true">75</div>
+          <img src="/icon-192.png" alt="Beyond" class="v2-brand-icon-lg" width="68" height="68" />
           <h1 class="v2-auth-title">Choose Your Start</h1>
           <p class="v2-auth-sub">Welcome, ${escapeHtml(name)}. Start solo right away or team up with friends.</p>
         </div>
@@ -577,7 +603,7 @@ export async function initNativeV2App(ctx) {
       try {
         await v2Api("/api/crews", {
           method: "POST",
-          body: JSON.stringify({ isSolo: true, title: `${name}'s 75 Soft`, timeZone: defaultTz, startDate: todayIso }),
+          body: JSON.stringify({ isSolo: true, title: `${name}'s Beyond`, timeZone: defaultTz, startDate: todayIso }),
         });
         await refreshMeAndEnter();
       } catch (err) {
@@ -725,51 +751,34 @@ export async function initNativeV2App(ctx) {
     await enterMainApp();
   }
 
-  /* ---------- Chrome & 3-Tab Floating Dock ---------- */
+  /* ---------- Chrome & 5-Slot Floating Liquid Glass Pill Bar ---------- */
 
   function setupNativeChrome() {
     if (state.chromeReady) return;
     state.chromeReady = true;
 
-    document.getElementById("brandHomeBtn")?.classList.add("hidden");
-    document.getElementById("stickyMiniRing")?.classList.add("hidden");
+    const brandBtn = document.getElementById("brandHomeBtn");
+    brandBtn?.classList.remove("hidden");
+    brandBtn?.addEventListener("click", () => setV2Tab("today"));
 
-    const profilePill = document.getElementById("v2ProfilePillBtn");
-    profilePill?.classList.remove("hidden");
-    profilePill?.addEventListener("click", () => {
-      if (state.user?.uid) openUserProfileOverlay(state.user.uid);
-    });
+    document.getElementById("stickyMiniRing")?.classList.add("hidden");
+    document.getElementById("v2ProfilePillBtn")?.classList.add("hidden");
 
     document.getElementById("settingsBtn")?.addEventListener("click", () => openV2SettingsSheet(false));
 
     const bar = document.getElementById("tabBar");
     if (bar) {
-      bar.classList.add("is-v2-3tab");
+      bar.classList.remove("is-v2-3tab");
       bar.dataset.activeView = state.tab;
-      bar.innerHTML = `
-        <div class="tab-thumb" id="tabThumb" aria-hidden="true"></div>
-        <button type="button" class="tab-btn is-active" data-view="home" aria-current="page">
-          ${V2_TAB_ICONS.home}
-          <span>Home</span>
-        </button>
-        <button type="button" class="tab-btn" data-view="feed">
-          ${V2_TAB_ICONS.feed}
-          <span>Feed</span>
-        </button>
-        <button type="button" class="tab-btn" data-view="workouts">
-          ${V2_TAB_ICONS.workouts}
-          <span>Workouts</span>
-        </button>
-      `;
       if (!state.tabBarBound) {
         state.tabBarBound = true;
         bindLiquidGlassTabBar({
           bar,
           thumb: document.getElementById("tabThumb"),
-          views: ["home", "feed", "workouts"],
+          views: ["today", "calendar", "workouts", "feed", "profile"],
           getActiveView: () => state.tab,
           onSelectView: setV2Tab,
-          isCenterCircleView: () => false,
+          isCenterCircleView: (v) => v === "workouts",
         });
       }
     }
@@ -778,6 +787,12 @@ export async function initNativeV2App(ctx) {
   function renderTopBar() {
     const u = state.user;
     if (!u) return;
+    document.title = `Beyond · Day ${state.selectedDay || 1}`;
+    const tabAv = document.getElementById("tabProfileAvatar");
+    if (tabAv) {
+      tabAv.style.background = u.accent || "#E05A3A";
+      tabAv.innerHTML = v2AvatarInner(u);
+    }
     const crew = state.crews.find((c) => c.id === state.activeCrewId) || state.crews[0];
     const av = document.getElementById("v2TopAvatar");
     const nameEl = document.getElementById("v2TopName");
@@ -787,13 +802,20 @@ export async function initNativeV2App(ctx) {
       av.innerHTML = v2AvatarInner(u);
     }
     if (nameEl) nameEl.textContent = u.displayName || "Athlete";
-    if (crewEl) crewEl.textContent = crew ? (crew.isSolo ? "Solo 75 Soft" : crew.title) : "75 Soft";
+    if (crewEl) crewEl.textContent = crew ? (crew.isSolo ? "Solo Beyond" : crew.title) : "Beyond";
   }
 
-  function setV2Tab(nextTab) {
-    if (!["home", "feed", "workouts"].includes(nextTab)) return;
+  function setV2Tab(rawTab) {
+    const nextTab = rawTab === "home" ? "today" : rawTab;
+    if (!["today", "calendar", "workouts", "feed", "profile"].includes(nextTab)) return;
     state.tab = nextTab;
-    const sectionMap = { home: "view-today", feed: "view-feed", workouts: "view-workouts" };
+    const sectionMap = {
+      today: "view-today",
+      calendar: "view-calendar",
+      workouts: "view-workouts",
+      feed: "view-feed",
+      profile: "view-profile",
+    };
     document.querySelectorAll(".view").forEach((el) => {
       el.classList.toggle("is-active", el.id === sectionMap[nextTab]);
     });
@@ -812,22 +834,86 @@ export async function initNativeV2App(ctx) {
       loadFeed().then(renderFeedTab);
     } else if (nextTab === "workouts") {
       renderWorkoutsTab();
+    } else if (nextTab === "calendar") {
+      renderCalendarTab();
+    } else if (nextTab === "profile") {
+      renderProfileTab();
     } else {
       renderHomeTab();
     }
     window.scrollTo(0, 0);
   }
 
+  function buildV2PlansCtx() {
+    return {
+      escapeHtml,
+      openSheet,
+      closeSheet,
+      showToast,
+      triggerHaptic,
+      renderWorkoutIcon,
+      getWorkoutIconSlug,
+      apiUrl,
+      PRESET_WORKOUTS,
+      EXERCISE_DATABASE,
+      EXERCISE_GROUPS,
+      findDbExercise,
+    };
+  }
+
+  async function loadPlans() {
+    try {
+      const qs = state.activeCrewId ? `?crewId=${encodeURIComponent(state.activeCrewId)}` : "";
+      const res = await v2Api(`/api/v2/plans${qs}`);
+      state.myPlans = Array.isArray(res?.myPlans) ? res.myPlans : [];
+      state.crewPlans = Array.isArray(res?.crewPlans) ? res.crewPlans : [];
+    } catch {
+      state.myPlans = state.myPlans || [];
+      state.crewPlans = state.crewPlans || [];
+    }
+  }
+
+  function maybeOpenPendingSharedPlan() {
+    if (!state.pendingSharePlanId || !state.user || !plansUi?.openSharedPlanImportSheet) return;
+    const shareId = state.pendingSharePlanId;
+    state.pendingSharePlanId = "";
+    sessionStorage.removeItem(PENDING_PLAN_KEY);
+    if (/^\/plan\//.test(window.location.pathname)) {
+      try {
+        window.history.replaceState(null, "", "/");
+      } catch {}
+    }
+    plansUi.openSharedPlanImportSheet({
+      shareId,
+      ctx: buildV2PlansCtx(),
+      onImport: async (code) => {
+        await v2Api(`/api/v2/plans/import/${encodeURIComponent(code)}`, {
+          method: "POST",
+          body: JSON.stringify({ crewId: state.activeCrewId }),
+        });
+        await loadPlans();
+        state.planTab = "mine";
+        setV2Tab("workouts");
+      },
+      onStartSession: (session, planTitle) => {
+        startSharedLiveWorkout(plansUi.buildPresetFromPlanSession(session, planTitle), buildV2LiveHooks());
+      },
+    });
+  }
+
   async function enterMainApp() {
     setupNativeChrome();
     renderTopBar();
-    await loadCrewState();
+    await Promise.all([loadCrewState(), loadPlans()]);
     state.selectedDay = state.crewState?.challenge?.activeDay || 1;
     state.lastAutoDay = state.selectedDay;
+    if (!state.calendarMemberUid) state.calendarMemberUid = state.user?.uid || null;
+    renderTopBar();
     setV2Tab(state.tab);
     if (isNativeIos() && getAppleHealthPlugin() && isHealthConnected()) {
       syncHealthForDay(state.selectedDay, { silent: true });
     }
+    maybeOpenPendingSharedPlan();
   }
 
   async function loadCrewState() {
@@ -1263,7 +1349,10 @@ export async function initNativeV2App(ctx) {
       </div>
     `;
 
-    container.querySelector("#v2OpenTrackerBtn")?.addEventListener("click", () => openTrackerSheet(activeUid));
+    container.querySelector("#v2OpenTrackerBtn")?.addEventListener("click", () => {
+      state.calendarMemberUid = activeUid;
+      setV2Tab("calendar");
+    });
     container.querySelector("#v2PrevDayBtn")?.addEventListener("click", () => {
       if (state.selectedDay <= 1) return;
       state.selectedDay -= 1;
@@ -1461,7 +1550,7 @@ export async function initNativeV2App(ctx) {
       btn.addEventListener("click", async () => {
         state.activeCrewId = btn.dataset.switchCrew;
         await v2Api("/api/me", { method: "PATCH", body: JSON.stringify({ activeCrewId: state.activeCrewId }) });
-        await Promise.all([loadCrewState(), loadFeed()]);
+        await Promise.all([loadCrewState(), loadFeed(), loadPlans()]);
         renderFeedTab();
       });
     });
@@ -1558,6 +1647,10 @@ export async function initNativeV2App(ctx) {
     const visiblePresets = state.showAllPresets || state.workoutCat !== "all" ? allPresets : allPresets.slice(0, 4);
     const recent = collectRecentWorkouts().filter((r) => state.recentFilter === "all" || r.kind === state.recentFilter);
 
+    const allPlans = [...(state.myPlans || []), ...(state.crewPlans || [])];
+    const uniquePlansById = new Map();
+    for (const p of allPlans) uniquePlansById.set(p.id, p);
+
     container.innerHTML = `
       <div class="feed-stack">
         <div class="glass-card workouts-start-card" style="flex-direction:column;align-items:stretch;gap:10px;">
@@ -1567,6 +1660,19 @@ export async function initNativeV2App(ctx) {
           </div>
           <button type="button" class="primary-btn is-full" id="v2StartEmptyBtn" style="height:48px;">+ Start Empty Workout</button>
         </div>
+
+        ${
+          plansUi?.renderTrainingPlansSectionHtml
+            ? plansUi.renderTrainingPlansSectionHtml({
+                myPlans: state.myPlans || [],
+                crewPlans: state.crewPlans || [],
+                activeTab: state.planTab,
+                currentAuthorId: state.user?.uid || "",
+                escapeHtml,
+                renderWorkoutIcon,
+              })
+            : ""
+        }
 
         <div>
           <div class="section-subhead">
@@ -1692,6 +1798,374 @@ export async function initNativeV2App(ctx) {
         renderWorkoutsTab();
       });
     });
+
+    if (plansUi) {
+      const pCtx = buildV2PlansCtx();
+      container.querySelectorAll("[data-plan-tab]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.planTab = btn.dataset.planTab === "crew" ? "crew" : "mine";
+          renderWorkoutsTab();
+        });
+      });
+      container.querySelectorAll("[data-plan-new-btn]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          plansUi.openPlanBuilderSheet({
+            existingPlan: null,
+            ctx: pCtx,
+            onSave: async (payload) => {
+              await v2Api("/api/v2/plans", {
+                method: "POST",
+                body: JSON.stringify({ ...payload, crewId: state.activeCrewId }),
+              });
+              await loadPlans();
+              state.planTab = "mine";
+              renderWorkoutsTab();
+              showToast("Training Plan created!");
+            },
+          });
+        });
+      });
+      container.querySelectorAll("[data-plan-edit-id]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const plan = uniquePlansById.get(btn.dataset.planEditId);
+          if (!plan) return;
+          plansUi.openPlanBuilderSheet({
+            existingPlan: plan,
+            ctx: pCtx,
+            onSave: async (payload) => {
+              await v2Api(`/api/v2/plans/${encodeURIComponent(plan.id)}`, {
+                method: "PATCH",
+                body: JSON.stringify(payload),
+              });
+              await loadPlans();
+              renderWorkoutsTab();
+              showToast("Training Plan saved");
+            },
+            onDelete: async (planId) => {
+              await v2Api(`/api/v2/plans/${encodeURIComponent(planId)}`, { method: "DELETE" });
+              await loadPlans();
+              renderWorkoutsTab();
+              showToast("Training Plan deleted");
+            },
+          });
+        });
+      });
+      container.querySelectorAll("[data-plan-share-id]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const plan = uniquePlansById.get(btn.dataset.planShareId);
+          if (!plan) return;
+          plansUi.openSharePlanSheet({
+            plan,
+            ctx: pCtx,
+            isOwner: plan.authorId === state.user?.uid,
+            onToggleCrewShare: async (planId, nextShared) => {
+              await v2Api(`/api/v2/plans/${encodeURIComponent(planId)}`, {
+                method: "PATCH",
+                body: JSON.stringify({ sharedWithCrew: nextShared }),
+              });
+              await loadPlans();
+              renderWorkoutsTab();
+            },
+          });
+        });
+      });
+      container.querySelectorAll("[data-plan-save-copy-share]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const shareId = btn.dataset.planSaveCopyShare;
+          if (!shareId) return;
+          btn.disabled = true;
+          try {
+            await v2Api(`/api/v2/plans/import/${encodeURIComponent(shareId)}`, {
+              method: "POST",
+              body: JSON.stringify({ crewId: state.activeCrewId }),
+            });
+            await loadPlans();
+            state.planTab = "mine";
+            renderWorkoutsTab();
+            showToast("Saved copy to My Plans!");
+          } catch (err) {
+            btn.disabled = false;
+            showToast(err.message || "Could not copy Training Plan");
+          }
+        });
+      });
+      container.querySelectorAll("[data-plan-start-id]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const plan = uniquePlansById.get(btn.dataset.planStartId);
+          const session = plan?.sessions?.[Number(btn.dataset.planSessionIdx)];
+          if (session) {
+            startSharedLiveWorkout(
+              plansUi.buildPresetFromPlanSession(session, plan.title),
+              buildV2LiveHooks()
+            );
+          }
+        });
+      });
+    }
+  }
+
+  /* ---------- Screen 5b — 75 Days Tab (Progress + Leaderboard + 11 Weeks) ---------- */
+
+  function renderCalendarTab() {
+    const container = document.getElementById("view-calendar");
+    const cs = state.crewState;
+    if (!container || !cs) return;
+    const ch = cs.challenge;
+    const limit = ch.weeklyCheatMealLimit ?? 2;
+    const targetUid = state.calendarMemberUid || state.user?.uid || cs.members[0]?.uid;
+    const member = cs.members.find((m) => m.uid === targetUid) || cs.members[0];
+    if (!member) return;
+    const stats = computeMemberMetrics(cs, member.uid, ch.activeDay);
+    const pct = Math.round((stats.perfectDays / 75) * 100);
+
+    const lbRows = cs.members
+      .map((m) => {
+        const ms = computeMemberMetrics(cs, m.uid, ch.activeDay);
+        return { member: m, stats: ms };
+      })
+      .sort((a, b) => {
+        if (state.lbSort === "streak") {
+          return b.stats.currentStreak - a.stats.currentStreak || b.stats.perfectDays - a.stats.perfectDays;
+        }
+        if (state.lbSort === "overall") {
+          return b.stats.perfectDays - a.stats.perfectDays || b.stats.currentStreak - a.stats.currentStreak;
+        }
+        return b.stats.completedCount - a.stats.completedCount || b.stats.currentStreak - a.stats.currentStreak;
+      });
+
+    const lbHtml = lbRows
+      .map((row, idx) => {
+        const m = row.member;
+        const ms = row.stats;
+        const metricLabel =
+          state.lbSort === "streak"
+            ? `${ms.currentStreak}d`
+            : state.lbSort === "overall"
+              ? `${ms.perfectDays}/75`
+              : `${ms.completedCount}/5`;
+        const isPicked = m.uid === member.uid;
+        return `
+          <button type="button" class="v2-lb-row" data-cal-lb-member="${escapeHtml(m.uid)}" style="${isPicked ? "border-color:var(--brand);" : ""}">
+            <div class="v2-lb-left">
+              <span class="v2-lb-rank ${idx < 3 ? "is-top" : ""}">${idx + 1}</span>
+              <span class="avatar-sm" style="background:${escapeHtml(m.accent || "#E05A3A")}">${v2AvatarInner(m)}</span>
+              <div style="min-width:0;">
+                <div style="font-size:13.5px;font-weight:700;color:var(--ink-1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(getMemberDisplayName(m))}</div>
+                <div style="font-size:11px;color:var(--ink-2);">${ms.currentStreak}d streak · ${ms.perfectDays} perfect</div>
+              </div>
+            </div>
+            <span class="v2-lb-score">${metricLabel}</span>
+          </button>
+        `;
+      })
+      .join("");
+
+    const weeksHtml = [];
+    for (let w = 1; w <= 11; w += 1) {
+      const { start, end } = getWeekDayRange(w);
+      const wCheats = countWeekCheats(cs, member.uid, w);
+      const tiles = [];
+      for (let d = start; d <= end; d += 1) {
+        const e = getEntryObj(cs, member.uid, d);
+        const count = computeDoneCount(e, wCheats, limit);
+        const cls = count === 5 ? "is-complete" : count > 0 ? "is-partial" : "";
+        const isToday = d === ch.activeDay ? "is-today" : "";
+        tiles.push(`
+          <button type="button" class="v2-day-tile ${cls} ${isToday}" data-cal-day="${d}" aria-label="Day ${d}: ${count}/5">
+            ${e.cheatMealUsed ? `<span class="cheat-dot" aria-hidden="true"></span>` : ""}
+            <span>${d}</span>
+          </button>
+        `);
+      }
+      weeksHtml.push(`
+        <div class="v2-tracker-week">
+          <div class="v2-tracker-week-head tabular">
+            <span>Week ${w} · ${escapeHtml(formatShortDate(ch.startDate, start))} – ${escapeHtml(formatShortDate(ch.startDate, end))}</span>
+            <span>${wCheats}/${limit} cheats</span>
+          </div>
+          <div class="v2-tracker-grid">${tiles.join("")}</div>
+        </div>
+      `);
+    }
+
+    container.innerHTML = `
+      <div class="feed-stack">
+        <div style="padding:2px 2px 0;">
+          <h2 style="font-family:var(--font-serif);font-size:28px;font-weight:700;letter-spacing:-0.02em;margin:0;color:var(--ink-1);">75 Days</h2>
+          <p style="margin:2px 0 0;font-size:13px;color:var(--ink-2);">${escapeHtml(ch.title || "Beyond")}</p>
+        </div>
+
+        ${
+          cs.members.length > 1
+            ? `<div class="member-scroller">
+                ${cs.members
+                  .map(
+                    (m) =>
+                      `<button type="button" class="member-pill ${m.uid === member.uid ? "is-active" : ""}" data-cal-member="${escapeHtml(m.uid)}">${escapeHtml(getMemberDisplayName(m))}</button>`
+                  )
+                  .join("")}
+              </div>`
+            : ""
+        }
+
+        <div class="overall-card glass-card">
+          <div class="overall-head">
+            <span class="overall-label">${escapeHtml(getMemberDisplayName(member))}</span>
+            <span class="overall-pct tabular">${stats.perfectDays} / 75 · ${pct}%</span>
+          </div>
+          <div class="overall-track"><div class="overall-fill" style="width:${pct}%"></div></div>
+        </div>
+
+        <div class="stat-strip glass-card">
+          <div class="stat-cell"><span class="stat-cell-label">Streak</span><span class="stat-cell-val tabular">${stats.currentStreak}<span>d</span></span></div>
+          <div class="stat-cell"><span class="stat-cell-label">Water</span><span class="stat-cell-val tabular">${stats.totalWater}<span>L</span></span></div>
+          <div class="stat-cell"><span class="stat-cell-label">Pages</span><span class="stat-cell-val tabular">${stats.totalPages}</span></div>
+        </div>
+
+        <div class="glass-card" style="padding:12px;display:flex;flex-direction:column;gap:9px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span style="font-size:13px;font-weight:750;text-transform:uppercase;letter-spacing:0.05em;color:var(--ink-2);">Crew Leaderboard</span>
+          </div>
+          <div class="ios-seg">
+            <button type="button" class="${state.lbSort === "today" ? "is-active" : ""}" data-lb-sort="today">Today</button>
+            <button type="button" class="${state.lbSort === "streak" ? "is-active" : ""}" data-lb-sort="streak">Streak</button>
+            <button type="button" class="${state.lbSort === "overall" ? "is-active" : ""}" data-lb-sort="overall">75 Days</button>
+          </div>
+          <div class="v2-leaderboard-list">${lbHtml}</div>
+        </div>
+
+        <div>${weeksHtml.join("")}</div>
+      </div>
+    `;
+
+    container.querySelectorAll("[data-cal-member], [data-cal-lb-member]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.calendarMemberUid = btn.dataset.calMember || btn.dataset.calLbMember;
+        renderCalendarTab();
+      });
+    });
+    container.querySelectorAll("[data-lb-sort]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.lbSort = btn.dataset.lbSort;
+        renderCalendarTab();
+      });
+    });
+    container.querySelectorAll("[data-cal-day]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.selectedDay = Number(btn.dataset.calDay);
+        state.peekUid = member.uid === state.user?.uid ? null : member.uid;
+        setV2Tab("today");
+      });
+    });
+  }
+
+  /* ---------- Screen 5c — Profile Tab (Self Profile Inline) ---------- */
+
+  function renderProfileMarkup(container, prof) {
+    const u = prof?.user || state.user;
+    if (!u) return;
+    const st = prof?.stats || { day: state.selectedDay || 1, currentStreak: 0, totalWorkouts: 0 };
+    const recentPosts = Array.isArray(prof?.recentPosts) ? prof.recentPosts : [];
+    const crews = Array.isArray(prof?.crews) ? prof.crews : state.crews || [];
+    const activeCrew = state.crews.find((c) => c.id === state.activeCrewId) || state.crews[0];
+
+    container.innerHTML = `
+      <div class="feed-stack">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:2px 2px 0;">
+          <h2 style="font-family:var(--font-serif);font-size:28px;font-weight:700;letter-spacing:-0.02em;margin:0;color:var(--ink-1);">Profile</h2>
+          <button type="button" class="soft-btn" id="v2TabEditProfBtn" style="height:36px;padding:0 14px;font-size:13px;">Edit</button>
+        </div>
+
+        <div class="glass-card profile-hero-card">
+          <div class="profile-hero-top">
+            <div class="avatar-xl" style="width:72px;height:72px;background:${escapeHtml(u.accent || "#E05A3A")}">${v2AvatarInner(u)}</div>
+            <div class="profile-hero-info">
+              <h2 style="font-family:var(--font-serif);font-size:24px;font-weight:700;letter-spacing:-0.02em;">${escapeHtml(u.displayName || "Athlete")}</h2>
+              <p style="font-weight:600;color:var(--brand-ink);">@${escapeHtml(u.handle || "athlete")}</p>
+              ${u.bio ? `<p style="margin-top:4px;font-size:13px;color:var(--ink-2);">${escapeHtml(u.bio)}</p>` : ""}
+              ${u.currentBook ? `<p style="margin-top:3px;font-size:12px;color:var(--ink-3);">Reading: ${escapeHtml(u.currentBook)}</p>` : ""}
+            </div>
+          </div>
+
+          <div class="profile-stat-strip tabular" style="grid-template-columns:repeat(3,1fr);">
+            <div class="profile-stat-box"><strong>Day ${st.day}</strong><span>Progress</span></div>
+            <div class="profile-stat-box"><strong>${st.currentStreak}d</strong><span>Streak</span></div>
+            <div class="profile-stat-box"><strong>${st.totalWorkouts}</strong><span>Workouts</span></div>
+          </div>
+
+          <div style="display:flex;gap:16px;font-size:13px;color:var(--ink-2);padding-top:4px;">
+            <span><strong style="color:var(--ink-1);" class="tabular">${prof?.followingCount ?? 0}</strong> Following</span>
+            <span><strong style="color:var(--ink-1);" class="tabular">${prof?.followersCount ?? 0}</strong> Followers</span>
+          </div>
+        </div>
+
+        <div class="v2-settings-group">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+            <h3 style="margin:0;">Crews</h3>
+            <div style="display:flex;gap:6px;">
+              ${activeCrew ? `<button type="button" class="btn-chip is-active" id="v2ProfInviteBtn" style="height:30px;padding:0 11px;font-size:12px;">+ Invite</button>` : ""}
+              <button type="button" class="btn-chip" id="v2ProfManageCrewBtn" style="height:30px;padding:0 11px;font-size:12px;">+ Create / Join</button>
+            </div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            ${
+              crews.length
+                ? crews.map((c) => `<span class="btn-chip is-active" style="pointer-events:none;">${escapeHtml(c.title)}</span>`).join("")
+                : `<span style="font-size:12.5px;color:var(--ink-2);">No crews joined yet.</span>`
+            }
+          </div>
+        </div>
+
+        <div>
+          <div class="section-subhead"><h3>Recent Activity</h3></div>
+          ${
+            recentPosts.length
+              ? `<div class="feed-stack">${recentPosts
+                  .slice(0, 10)
+                  .map(
+                    (p) => `
+                  <div class="glass-card recent-workout-row">
+                    <div class="recent-workout-left">
+                      ${renderWorkoutIcon(p.iconSlug || p.tag || p.title, "md")}
+                      <div style="min-width:0;">
+                        <div class="recent-workout-title">${escapeHtml(p.title)}</div>
+                        <div class="recent-workout-meta tabular">Day ${p.day} · ${escapeHtml(formatTimeAgoShort(p.createdAt))}</div>
+                      </div>
+                    </div>
+                    ${p.durationMinutes >= 45 ? `<span class="workout-45-badge">45m+ ✓</span>` : ""}
+                  </div>
+                `
+                  )
+                  .join("")}</div>`
+              : `<div class="glass-card empty-state-card"><p>No activity posted yet.</p></div>`
+          }
+        </div>
+      </div>
+    `;
+
+    container.querySelector("#v2TabEditProfBtn")?.addEventListener("click", () => openEditProfileSheet(u));
+    container.querySelector("#v2ProfInviteBtn")?.addEventListener("click", () => openShareInviteSheet(activeCrew));
+    container.querySelector("#v2ProfManageCrewBtn")?.addEventListener("click", () => {
+      state.onboardMode = "home";
+      showOnboardingScreen();
+    });
+  }
+
+  async function renderProfileTab() {
+    const container = document.getElementById("view-profile");
+    if (!container || !state.user?.uid) return;
+    if (state.selfProfile) {
+      renderProfileMarkup(container, state.selfProfile);
+    } else {
+      renderProfileMarkup(container, { user: state.user, crews: state.crews, recentPosts: [] });
+    }
+    try {
+      const prof = await v2Api(`/api/users/${encodeURIComponent(state.user.uid)}/profile`);
+      state.selfProfile = prof;
+      if (state.tab === "profile") renderProfileMarkup(container, prof);
+    } catch {
+      // Keep cached/local profile markup on transient fetch error
+    }
   }
 
   /* ---------- Screen 7 — Full 75-Day Tracker Sheet ---------- */
@@ -1770,7 +2244,7 @@ export async function initNativeV2App(ctx) {
         state.selectedDay = Number(btn.dataset.trackerDay);
         state.peekUid = member.uid === state.user.uid ? null : member.uid;
         closeSheet();
-        setV2Tab("home");
+        setV2Tab("today");
       });
     });
   }
@@ -1779,7 +2253,16 @@ export async function initNativeV2App(ctx) {
 
   async function openUserProfileOverlay(targetUid) {
     const el = document.getElementById("profileOverlay");
-    if (!el || !targetUid) return;
+    if (!targetUid) return;
+    if (targetUid === state.user?.uid) {
+      if (el && !el.classList.contains("hidden")) {
+        el.classList.add("hidden");
+        unlockBodyScrollIfNoModals();
+      }
+      setV2Tab("profile");
+      return;
+    }
+    if (!el) return;
     el.classList.remove("hidden");
     lockBodyScroll();
     el.innerHTML = `<div class="overlay-inner"><div class="glass-card empty-state-card"><p>Loading profile...</p></div></div>`;
@@ -1950,9 +2433,15 @@ export async function initNativeV2App(ctx) {
         }),
       });
       state.user = res.user;
+      if (state.selfProfile?.user) state.selfProfile.user = res.user;
       renderTopBar();
+      renderHomeTab();
       closeSheet();
-      openUserProfileOverlay(u.uid);
+      if (state.tab === "profile") renderProfileTab();
+      else {
+        const el = document.getElementById("profileOverlay");
+        if (el && !el.classList.contains("hidden")) openUserProfileOverlay(u.uid);
+      }
       showToast("Profile updated");
     });
   }
@@ -2005,8 +2494,8 @@ export async function initNativeV2App(ctx) {
     });
     body.querySelector("#v2NativeShareBtn")?.addEventListener("click", async () => {
       const sharePayload = {
-        title: `Join ${crew.title} on 75 Soft`,
-        text: `Join my 75 Soft crew with code ${formattedCode}: ${joinUrl}`,
+        title: `Join ${crew.title} on Beyond`,
+        text: `Join my Beyond crew with code ${formattedCode}: ${joinUrl}`,
         url: joinUrl,
       };
       const capShare = getCapSharePlugin();
@@ -2268,10 +2757,10 @@ export async function initNativeV2App(ctx) {
       showToast(raw ? "API URL updated" : "Reset to default cloud server");
     });
     body.querySelector("#v2ExportJsonBtn")?.addEventListener("click", () =>
-      v2Download("/api/v2/export", "75-soft-my-data.json").catch((err) => showToast(err.message))
+      v2Download("/api/v2/export", "beyond-my-data.json").catch((err) => showToast(err.message))
     );
     body.querySelector("#v2ExportCsvBtn")?.addEventListener("click", () =>
-      v2Download("/api/v2/export.csv", "75-soft-my-data.csv").catch((err) => showToast(err.message))
+      v2Download("/api/v2/export.csv", "beyond-my-data.csv").catch((err) => showToast(err.message))
     );
     body.querySelector("#v2OpenDeleteStepBtn")?.addEventListener("click", openDeleteAccountConfirmSheet);
   }
@@ -2322,6 +2811,11 @@ export async function initNativeV2App(ctx) {
     state.activeCrewId = null;
     state.crewState = null;
     state.feedPosts = [];
+    state.myPlans = [];
+    state.crewPlans = [];
+    state.selfProfile = null;
+    state.calendarMemberUid = null;
+    state.tab = "today";
     closeSheet();
     showAuthScreen();
   }
@@ -2331,6 +2825,15 @@ export async function initNativeV2App(ctx) {
   const capApp = getCapAppPlugin();
   if (capApp?.addListener) {
     capApp.addListener("appUrlOpen", (ev) => {
+      const planShareId = extractPlanShareIdFromUrl(ev?.url);
+      if (planShareId) {
+        state.pendingSharePlanId = planShareId;
+        sessionStorage.setItem(PENDING_PLAN_KEY, planShareId);
+        if (state.user && state.crews.length) {
+          maybeOpenPendingSharedPlan();
+        }
+        return;
+      }
       const code = extractJoinCodeFromUrl(ev?.url);
       if (code) {
         state.pendingInviteCode = code;

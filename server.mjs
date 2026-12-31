@@ -256,7 +256,7 @@ const server = http.createServer(async (req, res) => {
           details: [
             {
               appID: `${APPLE_TEAM_ID}.${IOS_BUNDLE_ID}`,
-              paths: ["/join/*"],
+              paths: ["/join/*", "/plan/*"],
             },
           ],
         },
@@ -264,9 +264,25 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // Universal Link / Web invite route fallback
-    if (/^\/join\/[A-Za-z0-9]{4,10}\/?$/.test(pathname) && method === "GET") {
+    // Universal Link / Web invite & shared Training Plan route fallback
+    if (
+      (/^\/join\/[A-Za-z0-9]{4,10}\/?$/.test(pathname) ||
+        /^\/plan\/[A-Za-z0-9]{4,16}\/?$/.test(pathname)) &&
+      method === "GET"
+    ) {
       serveStatic(req, res, "/");
+      return;
+    }
+
+    // Public read-only shared Training Plan lookup (works across Web V1 & iOS V2)
+    if (/^\/api\/shared-plans\/[A-Za-z0-9]{4,16}$/.test(pathname) && method === "GET") {
+      const shareId = decodeURIComponent(pathname.split("/")[3] || "");
+      const plan = await v2Store.getSharedPlan(shareId);
+      if (!plan) {
+        sendJson(res, 404, { error: "Shared training plan not found" });
+        return;
+      }
+      sendJson(res, 200, { plan });
       return;
     }
 
@@ -311,6 +327,8 @@ const server = http.createServer(async (req, res) => {
       pathname === "/api/feed" ||
       /^\/api\/feed\/[^/]+\/kudos$/.test(pathname) ||
       pathname === "/api/v2/workouts/complete" ||
+      pathname === "/api/v2/plans" ||
+      pathname.startsWith("/api/v2/plans/") ||
       pathname === "/api/v2/export" ||
       pathname === "/api/v2/export.csv" ||
       pathname.startsWith("/api/users/") ||
@@ -430,6 +448,36 @@ const server = http.createServer(async (req, res) => {
         const body = await readJsonBody(req);
         sendJson(res, 201, await v2Store.completeWorkout(uid, body));
         return;
+      }
+      if (pathname === "/api/v2/plans" && method === "GET") {
+        const crewId = url.searchParams.get("crewId") || null;
+        sendJson(res, 200, await v2Store.listPlans(uid, crewId));
+        return;
+      }
+      if (pathname === "/api/v2/plans" && method === "POST") {
+        const body = await readJsonBody(req);
+        sendJson(res, 201, await v2Store.createPlan(uid, body));
+        return;
+      }
+      if (pathname.startsWith("/api/v2/plans/")) {
+        const parts = pathname.split("/").filter(Boolean); // ["api","v2","plans", ...]
+        if (parts.length === 5 && parts[3] === "import" && method === "POST") {
+          const shareId = decodeURIComponent(parts[4] || "");
+          const body = await readJsonBody(req).catch(() => ({}));
+          sendJson(res, 201, await v2Store.importSharedPlan(uid, shareId, body?.crewId || null));
+          return;
+        }
+        if (parts.length === 4 && method === "PATCH") {
+          const planId = decodeURIComponent(parts[3] || "");
+          const body = await readJsonBody(req);
+          sendJson(res, 200, await v2Store.updatePlan(uid, planId, body));
+          return;
+        }
+        if (parts.length === 4 && method === "DELETE") {
+          const planId = decodeURIComponent(parts[3] || "");
+          sendJson(res, 200, await v2Store.deletePlan(uid, planId));
+          return;
+        }
       }
       if (pathname === "/api/v2/export" && method === "GET") {
         const payload = JSON.stringify(await v2Store.exportUserData(uid), null, 2);
@@ -567,6 +615,57 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       sendJson(res, 400, { error: "Invalid feed route" });
+      return;
+    }
+
+    if (pathname === "/api/plans" && method === "POST") {
+      const body = await readJsonBody(req);
+      const result = await store.mutate(() => store.createTrainingPlan(body?.authorId || body?.memberId, body));
+      await v2Store.publishSharedPlan(result.plan);
+      sendJson(res, 201, result);
+      return;
+    }
+
+    if (pathname.startsWith("/api/plans/")) {
+      const parts = pathname.split("/").filter(Boolean); // ["api","plans",...]
+      if (parts.length === 4 && parts[2] === "import" && method === "POST") {
+        const shareId = decodeURIComponent(parts[3] || "");
+        const body = await readJsonBody(req).catch(() => ({}));
+        const src = await v2Store.getSharedPlan(shareId);
+        if (!src) {
+          sendJson(res, 404, { error: "Shared Training Plan not found" });
+          return;
+        }
+        const result = await store.mutate(() =>
+          store.createTrainingPlan(body?.authorId || body?.memberId, {
+            title: src.title,
+            subtitle: src.subtitle,
+            sharedWithCrew: false,
+            sessions: src.sessions,
+          })
+        );
+        await v2Store.publishSharedPlan(result.plan);
+        sendJson(res, 201, result);
+        return;
+      }
+      if (parts.length === 3 && method === "PATCH") {
+        const planId = decodeURIComponent(parts[2] || "");
+        const body = await readJsonBody(req);
+        const result = await store.mutate(() => store.updateTrainingPlan(planId, body));
+        await v2Store.publishSharedPlan(result.plan);
+        sendJson(res, 200, result);
+        return;
+      }
+      if (parts.length === 3 && method === "DELETE") {
+        const planId = decodeURIComponent(parts[2] || "");
+        const result = await store.mutate(() => store.deleteTrainingPlan(planId));
+        if (result?.deletedPlan?.shareId) {
+          await v2Store.unpublishSharedPlan(result.deletedPlan.shareId);
+        }
+        sendJson(res, 200, { state: result.state });
+        return;
+      }
+      sendJson(res, 400, { error: "Invalid plans route" });
       return;
     }
 
