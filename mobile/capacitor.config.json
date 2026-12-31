@@ -10,5 +10,14 @@
   },
   "ios": {
     "contentInset": "never"
+  },
+  "plugins": {
+    "FirebaseAuthentication": {
+      "skipNativeAuth": false,
+      "providers": [
+        "apple.com",
+        "google.com"
+      ]
+    }
   }
 }

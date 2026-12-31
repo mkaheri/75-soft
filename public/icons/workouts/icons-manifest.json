@@ -1,0 +1,198 @@
+{
+  "theme": "Warm Terracotta & Stone (Theme 2)",
+  "count": 32,
+  "icons": [
+    {
+      "slug": "running",
+      "activity": "Run (Indoor / Outdoor)",
+      "file": "individual_512px/running.png",
+      "sheet": "01_Core_Workouts_10.png"
+    },
+    {
+      "slug": "walking",
+      "activity": "Walk (Indoor / Outdoor)",
+      "file": "individual_512px/walking.png",
+      "sheet": "01_Core_Workouts_10.png"
+    },
+    {
+      "slug": "strength",
+      "activity": "Lift / Strength Training",
+      "file": "individual_512px/strength.png",
+      "sheet": "01_Core_Workouts_10.png"
+    },
+    {
+      "slug": "cycling",
+      "activity": "Cycle (Indoor / Outdoor)",
+      "file": "individual_512px/cycling.png",
+      "sheet": "01_Core_Workouts_10.png"
+    },
+    {
+      "slug": "yoga",
+      "activity": "Yoga",
+      "file": "individual_512px/yoga.png",
+      "sheet": "01_Core_Workouts_10.png"
+    },
+    {
+      "slug": "hiit",
+      "activity": "HIIT",
+      "file": "individual_512px/hiit.png",
+      "sheet": "01_Core_Workouts_10.png"
+    },
+    {
+      "slug": "swimming",
+      "activity": "Swimming (Pool / Open Water)",
+      "file": "individual_512px/swimming.png",
+      "sheet": "01_Core_Workouts_10.png"
+    },
+    {
+      "slug": "pilates",
+      "activity": "Pilates",
+      "file": "individual_512px/pilates.png",
+      "sheet": "01_Core_Workouts_10.png"
+    },
+    {
+      "slug": "rowing",
+      "activity": "Rowing",
+      "file": "individual_512px/rowing.png",
+      "sheet": "01_Core_Workouts_10.png"
+    },
+    {
+      "slug": "mobility",
+      "activity": "Mobility & Stretching",
+      "file": "individual_512px/mobility.png",
+      "sheet": "01_Core_Workouts_10.png"
+    },
+    {
+      "slug": "functional-strength",
+      "activity": "Functional Strength",
+      "file": "individual_512px/functional-strength.png",
+      "sheet": "02_Gym_Conditioning_10.png"
+    },
+    {
+      "slug": "core-training",
+      "activity": "Core Training",
+      "file": "individual_512px/core-training.png",
+      "sheet": "02_Gym_Conditioning_10.png"
+    },
+    {
+      "slug": "elliptical",
+      "activity": "Elliptical",
+      "file": "individual_512px/elliptical.png",
+      "sheet": "02_Gym_Conditioning_10.png"
+    },
+    {
+      "slug": "stair-climber",
+      "activity": "Stair Climber",
+      "file": "individual_512px/stair-climber.png",
+      "sheet": "02_Gym_Conditioning_10.png"
+    },
+    {
+      "slug": "incline-walk",
+      "activity": "Incline Treadmill Walk",
+      "file": "individual_512px/incline-walk.png",
+      "sheet": "02_Gym_Conditioning_10.png"
+    },
+    {
+      "slug": "air-bike",
+      "activity": "Assault / Air Bike",
+      "file": "individual_512px/air-bike.png",
+      "sheet": "02_Gym_Conditioning_10.png"
+    },
+    {
+      "slug": "skierg",
+      "activity": "SkiErg",
+      "file": "individual_512px/skierg.png",
+      "sheet": "02_Gym_Conditioning_10.png"
+    },
+    {
+      "slug": "jump-rope",
+      "activity": "Jump Rope",
+      "file": "individual_512px/jump-rope.png",
+      "sheet": "02_Gym_Conditioning_10.png"
+    },
+    {
+      "slug": "circuit-training",
+      "activity": "Circuit / Cross-Training",
+      "file": "individual_512px/circuit-training.png",
+      "sheet": "02_Gym_Conditioning_10.png"
+    },
+    {
+      "slug": "foam-rolling",
+      "activity": "Foam Rolling / Recovery",
+      "file": "individual_512px/foam-rolling.png",
+      "sheet": "02_Gym_Conditioning_10.png"
+    },
+    {
+      "slug": "hiking",
+      "activity": "Hiking",
+      "file": "individual_512px/hiking.png",
+      "sheet": "03_Sports_Studio_Outdoors_12.png"
+    },
+    {
+      "slug": "tennis",
+      "activity": "Tennis",
+      "file": "individual_512px/tennis.png",
+      "sheet": "03_Sports_Studio_Outdoors_12.png"
+    },
+    {
+      "slug": "pickleball",
+      "activity": "Pickleball",
+      "file": "individual_512px/pickleball.png",
+      "sheet": "03_Sports_Studio_Outdoors_12.png"
+    },
+    {
+      "slug": "racquet-sport",
+      "activity": "Racquet Sport",
+      "file": "individual_512px/racquet-sport.png",
+      "sheet": "03_Sports_Studio_Outdoors_12.png"
+    },
+    {
+      "slug": "basketball",
+      "activity": "Basketball",
+      "file": "individual_512px/basketball.png",
+      "sheet": "03_Sports_Studio_Outdoors_12.png"
+    },
+    {
+      "slug": "soccer",
+      "activity": "Soccer",
+      "file": "individual_512px/soccer.png",
+      "sheet": "03_Sports_Studio_Outdoors_12.png"
+    },
+    {
+      "slug": "volleyball",
+      "activity": "Volleyball",
+      "file": "individual_512px/volleyball.png",
+      "sheet": "03_Sports_Studio_Outdoors_12.png"
+    },
+    {
+      "slug": "golf",
+      "activity": "Golf (Walking)",
+      "file": "individual_512px/golf.png",
+      "sheet": "03_Sports_Studio_Outdoors_12.png"
+    },
+    {
+      "slug": "dance",
+      "activity": "Dance",
+      "file": "individual_512px/dance.png",
+      "sheet": "03_Sports_Studio_Outdoors_12.png"
+    },
+    {
+      "slug": "boxing",
+      "activity": "Boxing / Kickboxing",
+      "file": "individual_512px/boxing.png",
+      "sheet": "03_Sports_Studio_Outdoors_12.png"
+    },
+    {
+      "slug": "barre",
+      "activity": "Barre",
+      "file": "individual_512px/barre.png",
+      "sheet": "03_Sports_Studio_Outdoors_12.png"
+    },
+    {
+      "slug": "climbing",
+      "activity": "Climbing / Bouldering",
+      "file": "individual_512px/climbing.png",
+      "sheet": "03_Sports_Studio_Outdoors_12.png"
+    }
+  ]
+}

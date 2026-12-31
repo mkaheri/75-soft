@@ -70,5 +70,16 @@
 	<string>75 Soft reads your Apple Watch workouts, active calories, distance, and heart rate to automatically log and display your daily 45-minute exercise.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.941895118096-03d7c40tru2ssksnq6es4mhm7tbsgmj5</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

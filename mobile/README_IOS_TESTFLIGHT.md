@@ -1,53 +1,66 @@
-# 75 Soft — iOS & TestFlight Build Guide
+# 75 Soft V2 — iOS & TestFlight Build Guide
 
-This folder wraps the 75 Soft Liquid Glass web app in a **Capacitor 8** native iOS app (Swift Package Manager) with a custom **Apple HealthKit** plugin (`CapAppleHealth` / `AppleHealthPlugin`) and native haptics.
+This folder wraps the 75 Soft **Theme 2: Warm Terracotta & Stone** app in a **Capacitor 8** native iOS app (Swift Package Manager) with:
+- **Apple Sign-In + Google Sign-In** (`@capacitor-firebase/authentication`) unified under Firebase Auth UID
+- **Custom Apple HealthKit Plugin** (`CapAppleHealth` / `AppleHealthPlugin`) covering all **32 workout types** + `iconSlug` mapping
+- **Universal Links** (`applinks:seventy-five-soft.cloud.run/join/{CODE}`) via `@capacitor/app`
+- **Native Share Sheet** via `@capacitor/share` and **Native Haptics** via `@capacitor/haptics`
 
-> **Important before testing against production:**
-> The `ios-healthkit` branch adds `capacitor://localhost` CORS, `Authorization: Bearer` tokens, and multi-workout `workouts[]` persistence in `server.mjs` and `lib/store.mjs`. Merge `ios-healthkit` into `main` and redeploy Cloud Run **before** testing TestFlight builds against `https://seventy-five-soft.cloud.run`.
+> **Platform Split Guarantee:** The Web PWA (`https://seventy-five-soft.cloud.run`) keeps V1 passcode + friend data (`/challenges/default`, `/members`, `/entries`, `/cheers`) untouched. V2 Auth/Onboarding/Multi-Crew routes run **only** on native iOS (`Capacitor.isNativePlatform() === true`).
 
 ## 1. Sync & Open in Xcode (on your MacBook)
 
 ```bash
 git fetch origin
-git checkout ios-healthkit
+git checkout main
 cd mobile
 npm install
 npm run sync:ios
 npm run open:ios
 ```
 
-`npm run sync:ios` copies `../public/*` into `mobile/www/`, runs `npx cap sync ios`, and regenerates `ios/App/CapApp-SPM/Package.swift` with `@capacitor/haptics` and `cap-apple-health` (`CapAppleHealth`).
+`npm run sync:ios` copies `../public/*` (including all 32 custom PNG icons in `public/icons/workouts/` and `v2-native.js`) into `mobile/www/`, runs `npx cap sync ios`, and regenerates `ios/App/CapApp-SPM/Package.swift` with `CapAppleHealth`, `CapacitorApp`, `CapacitorHaptics`, `CapacitorShare`, and `CapacitorFirebaseAuthentication`.
 
-## 2. Signing & Capabilities in Xcode
+## 2. Firebase Setup (`GoogleService-Info.plist` + Apple Sign-In)
 
-1. In the left Navigator, select **App** → **App** target → **Signing & Capabilities**.
-2. Check **Automatically manage signing** and pick your personal Apple Developer **Team** (\$99/yr account).
-3. Verify **Bundle Identifier** is `com.mkaheri.seventyfivesoft` (if Apple reports it is already taken globally, change the suffix and update `appId` in `mobile/capacitor.config.json` to match).
-4. Confirm **HealthKit** appears under Capabilities (pre-configured via `App/App.entitlements` and `Info.plist`).
+Already configured for project `versatile-summer-j3zd3`:
+- iOS app registered (`com.mkaheri.seventyfivesoft`, App ID `1:941895118096:ios:853fcbf385b5321ac7c995`)
+- **Google Sign-In** enabled with authorized domains (`seventy-five-soft.cloud.run`, Cloud Run `.run.app` URLs, `localhost`)
+- `REVERSED_CLIENT_ID` (`com.googleusercontent.apps.941895118096-03d7c40tru2ssksnq6es4mhm7tbsgmj5`) is already pre-filled in `mobile/ios/App/App/Info.plist`
 
-## 3. Test on a Physical iPhone
+Remaining steps in Firebase Console / Xcode:
+1. Open [Firebase Console](https://console.firebase.google.com/project/versatile-summer-j3zd3/authentication/providers?utm_source=antigravity) → **Authentication → Sign-in method** → enable **Apple**.
+2. Open [Project Settings](https://console.firebase.google.com/project/versatile-summer-j3zd3/settings/general?utm_source=antigravity) → select **75 Soft iOS** → download **`GoogleService-Info.plist`** and drag it into Xcode under **`App/App/`** (check **Copy items if needed** and target **App**). It is `.gitignore`d so it will not be committed to this public repo. `AppDelegate.swift` automatically calls `FirebaseApp.configure()` once bundled.
+
+## 3. Signing, Capabilities & Universal Links
+
+1. In Xcode Navigator, select **App** → **App** target → **Signing & Capabilities**.
+2. Check **Automatically manage signing** and pick your personal Apple Developer **Team** (note your 10-character **Team ID**).
+3. Confirm Bundle Identifier is `com.mkaheri.seventyfivesoft` and version/build is **2.0 (2)**.
+4. Confirm all 3 Capabilities appear (pre-wired in `App/App.entitlements`):
+   - **HealthKit**
+   - **Sign in with Apple**
+   - **Associated Domains** (`applinks:seventy-five-soft.cloud.run`)
+5. On Cloud Run (`seventy-five-soft`), set the environment variable **`APPLE_TEAM_ID=<YOUR_10_CHAR_TEAM_ID>`** so `/.well-known/apple-app-site-association` serves your real App ID prefix.
+
+## 4. Test on a Physical iPhone
 
 HealthKit does **not** have Apple Watch workouts in the iOS Simulator — plug in a real iPhone paired with your Apple Watch:
 
-1. Select your iPhone as the run destination in Xcode's toolbar.
-2. Press **Run (⌘R)**. On iPhone, trust your developer certificate if prompted (**Settings → General → VPN & Device Management**).
-3. Unlock 75 Soft with the group passcode, pick your profile, and tap **Connect** on the **Connect Apple Health** row inside the **45-Min Exercise** card.
-4. Approve HealthKit read access (Workouts, Active Energy, Distance, Heart Rate). Your workouts sync automatically on open, foregrounding, and switching days.
+1. Select your iPhone in Xcode's run destination toolbar and press **Run (⌘R)**.
+2. Sign in with Apple or Google. Founding crew members can tap **Claim V1 Legacy Profile** to non-destructively clone their existing web data into V2 (or tap **Start Solo** for an instant solo challenge).
+3. On the Home tab, tap **Connect** inside the **45-Min Exercise** card to approve HealthKit read access (Workouts, Active Energy, Distance, Heart Rate). Workouts auto-sync on launch, foreground resume, and day switch.
 
-> **Local dev testing (optional):** Under **Settings → Apple Health → API server URL**, you can temporarily point the app to a local server (e.g. `http://192.168.x.x:3099`). Leave blank to use `https://seventy-five-soft.cloud.run`.
+## 5. Archive & Upload to TestFlight
 
-## 4. Archive & Upload to TestFlight
-
-1. Change the build destination in Xcode to **Any iOS Device (arm64)**.
-2. Click **Product → Archive** and wait for the Organizer window to open.
-3. Click **Distribute App → TestFlight & App Store → Upload** (accept defaults; `ITSAppUsesNonExemptEncryption` is already set to `false` in `Info.plist` so TestFlight skips export-compliance prompts).
-4. Open [App Store Connect](https://appstoreconnect.apple.com) → **My Apps → 75 Soft → TestFlight**.
-5. Once processing finishes (usually 5–15 min), invite yourself and your crew by email or create a public TestFlight link.
-
-> **Note:** Each TestFlight upload requires bumping `Build` (`CURRENT_PROJECT_VERSION` in Xcode) above the previous uploaded build number.
+1. Switch Xcode build destination to **Any iOS Device (arm64)**.
+2. Click **Product → Archive** → wait for Organizer to open.
+3. Click **Distribute App → TestFlight & App Store → Upload** (`ITSAppUsesNonExemptEncryption` is already `false`).
+4. In [App Store Connect](https://appstoreconnect.apple.com) → **My Apps → 75 Soft → TestFlight**, invite yourself and your crew once processing finishes.
 
 ## Troubleshooting
 
 - **Swift Package error / plugin missing:** Re-run `cd mobile && npm run sync:ios`, then in Xcode click **File → Packages → Reset Package Caches**.
-- **No workouts showing up:** Open iPhone **Settings → Health → Data Access & Devices → 75 Soft** and verify all read toggles are enabled for Workouts, Active Energy, Distance, and Heart Rate.
-- **After pulling web UI updates:** Run `cd mobile && npm run sync:ios` before rebuilding in Xcode so `ios/App/App/public/` gets the latest `../public/*` files.
+- **Google Sign-In crashes on open:** Confirm `GoogleService-Info.plist` is added to the `App` target AND `CFBundleURLTypes` in `Info.plist` uses the exact `REVERSED_CLIENT_ID` (no placeholder).
+- **No Apple Watch workouts appear:** Check iPhone **Settings → Health → Data Access & Devices → 75 Soft** and ensure read toggles are enabled.
+- **After pulling web UI updates:** Run `cd mobile && npm run sync:ios` before archiving so `ios/App/App/public/` stays in sync.

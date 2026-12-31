@@ -13,8 +13,11 @@ import {
   verifyPasscode,
 } from "./lib/store.mjs";
 import { buildCsvExport, pushDayToGoogleSheet } from "./lib/sheets.mjs";
+import { V2Store } from "./lib/v2store.mjs";
 
 const AUTH_COOKIE = "75soft_pass";
+const APPLE_TEAM_ID = String(process.env.APPLE_TEAM_ID || "YOUR_APPLE_TEAM_ID").trim();
+const IOS_BUNDLE_ID = "com.mkaheri.seventyfivesoft";
 
 function parseCookies(header) {
   const out = {};
@@ -70,6 +73,69 @@ function isRequestAuthenticated(req) {
   return false;
 }
 
+let firebaseAuthPromise = null;
+async function getFirebaseAdminAuth() {
+  if (!firebaseAuthPromise) {
+    firebaseAuthPromise = (async () => {
+      const [{ initializeApp, getApps }, { getAuth }] = await Promise.all([
+        import("firebase-admin/app"),
+        import("firebase-admin/auth"),
+      ]);
+      const cfgPath = path.join(__dirname, "firebase-applet-config.json");
+      let projectId = process.env.GOOGLE_CLOUD_PROJECT || undefined;
+      if (!projectId && fs.existsSync(cfgPath)) {
+        try {
+          projectId = JSON.parse(fs.readFileSync(cfgPath, "utf8"))?.projectId;
+        } catch {}
+      }
+      const app = getApps().length ? getApps()[0] : initializeApp(projectId ? { projectId } : undefined);
+      return getAuth(app);
+    })();
+  }
+  return firebaseAuthPromise;
+}
+
+async function verifyFirebaseUser(req) {
+  const authHeader = String(req.headers.authorization || "").trim();
+  if (!/^Bearer\s+/i.test(authHeader)) return null;
+  const bearer = authHeader.replace(/^Bearer\s+/i, "").trim();
+  if (!bearer) return null;
+
+  // Test-only auth mode: strictly gated to local JSON backend tests
+  if (
+    process.env.STORE_BACKEND === "json" &&
+    process.env.V2_TEST_AUTH === "1" &&
+    bearer.startsWith("test-uid:")
+  ) {
+    const parts = bearer.split(":");
+    const uid = String(parts[1] || "").trim().slice(0, 64);
+    if (!uid) return null;
+    return {
+      uid,
+      email: String(parts[2] || `${uid}@test.local`),
+      name: String(parts[3] || uid),
+      provider: String(parts[4] || "apple"),
+      isTestToken: true,
+    };
+  }
+
+  try {
+    const auth = await getFirebaseAdminAuth();
+    const decoded = await auth.verifyIdToken(bearer);
+    const providerRaw = decoded.firebase?.sign_in_provider || "";
+    const provider = providerRaw.includes("google") ? "google" : providerRaw.includes("apple") ? "apple" : providerRaw || "firebase";
+    return {
+      uid: decoded.uid,
+      email: decoded.email || null,
+      name: decoded.name || null,
+      provider,
+      isTestToken: false,
+    };
+  } catch {
+    return null;
+  }
+}
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
 const APPS_SCRIPT_FILE = path.join(__dirname, "google-sheets", "apps-script.gs");
@@ -96,6 +162,7 @@ const MIME_TYPES = {
 };
 
 const store = new ChallengeStore(DATA_FILE);
+const v2Store = new V2Store(DATA_FILE);
 
 function sendJson(res, status, data) {
   const payload = JSON.stringify(data);
@@ -153,9 +220,12 @@ function serveStatic(req, res, pathname) {
   const ext = path.extname(resolved).toLowerCase();
   const contentType = MIME_TYPES[ext] || "application/octet-stream";
   const body = fs.readFileSync(resolved);
+  const cacheControl = pathname.startsWith("/icons/workouts/") && ext === ".png"
+    ? "public, max-age=604800"
+    : "no-store";
   res.writeHead(200, {
     "Content-Type": contentType,
-    "Cache-Control": "no-store",
+    "Cache-Control": cacheControl,
     "Content-Length": body.length,
   });
   res.end(body);
@@ -175,6 +245,28 @@ const server = http.createServer(async (req, res) => {
   try {
     if (pathname === "/healthz" && method === "GET") {
       sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    // Universal Links (Apple App Site Association)
+    if (pathname === "/.well-known/apple-app-site-association" && method === "GET") {
+      sendJson(res, 200, {
+        applinks: {
+          apps: [],
+          details: [
+            {
+              appID: `${APPLE_TEAM_ID}.${IOS_BUNDLE_ID}`,
+              paths: ["/join/*"],
+            },
+          ],
+        },
+      });
+      return;
+    }
+
+    // Universal Link / Web invite route fallback
+    if (/^\/join\/[A-Za-z0-9]{4,10}\/?$/.test(pathname) && method === "GET") {
+      serveStatic(req, res, "/");
       return;
     }
 
@@ -205,6 +297,184 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    /* ---------------- V2 Multi-Tenant Firebase-Authenticated API ---------------- */
+    const isV2DeleteFeed =
+      method === "DELETE" &&
+      /^\/api\/feed\/[^/]+$/.test(pathname) &&
+      !isRequestAuthenticated(req);
+    const isV2Route =
+      pathname === "/api/me" ||
+      pathname.startsWith("/api/me/") ||
+      pathname === "/api/crews" ||
+      pathname.startsWith("/api/crews/") ||
+      pathname.startsWith("/api/invites/") ||
+      pathname === "/api/feed" ||
+      /^\/api\/feed\/[^/]+\/kudos$/.test(pathname) ||
+      pathname === "/api/v2/workouts/complete" ||
+      pathname === "/api/v2/export" ||
+      pathname === "/api/v2/export.csv" ||
+      pathname.startsWith("/api/users/") ||
+      isV2DeleteFeed;
+
+    if (isV2Route) {
+      const fbUser = await verifyFirebaseUser(req);
+      if (!fbUser) {
+        sendJson(res, 401, { error: "Firebase authentication required" });
+        return;
+      }
+      const uid = fbUser.uid;
+
+      if (pathname === "/api/me" && method === "GET") {
+        await store.ready();
+        sendJson(res, 200, await v2Store.getMe(uid, store.getState()));
+        return;
+      }
+      if (pathname === "/api/me/bootstrap" && method === "POST") {
+        const body = await readJsonBody(req);
+        sendJson(res, 200, await v2Store.bootstrapUser(uid, body, fbUser));
+        return;
+      }
+      if (pathname === "/api/me" && method === "PATCH") {
+        const body = await readJsonBody(req);
+        sendJson(res, 200, await v2Store.updateUser(uid, body));
+        return;
+      }
+      if (pathname === "/api/me" && method === "DELETE") {
+        const result = await v2Store.deleteAccount(uid);
+        if (!fbUser.isTestToken) {
+          try {
+            const auth = await getFirebaseAdminAuth();
+            await auth.revokeRefreshTokens(uid).catch(() => {});
+            await auth.deleteUser(uid);
+          } catch (delErr) {
+            console.warn("Firebase Auth deleteUser warning:", delErr?.message || delErr);
+          }
+        }
+        sendJson(res, 200, result);
+        return;
+      }
+      if (pathname === "/api/me/claim-legacy" && method === "POST") {
+        await store.ready();
+        const body = await readJsonBody(req);
+        sendJson(res, 200, await v2Store.claimLegacyProfile(uid, String(body?.memberId || ""), store.getState()));
+        return;
+      }
+      if (pathname === "/api/crews" && method === "POST") {
+        const body = await readJsonBody(req);
+        sendJson(res, 201, await v2Store.createCrew(uid, body));
+        return;
+      }
+      if (pathname.startsWith("/api/invites/")) {
+        const parts = pathname.split("/").filter(Boolean);
+        const code = decodeURIComponent(parts[2] || "");
+        if (parts.length === 3 && method === "GET") {
+          sendJson(res, 200, await v2Store.getInvitePreview(code));
+          return;
+        }
+        if (parts.length === 4 && parts[3] === "join" && method === "POST") {
+          sendJson(res, 200, await v2Store.joinCrewByInvite(uid, code));
+          return;
+        }
+      }
+      if (pathname.startsWith("/api/crews/")) {
+        const parts = pathname.split("/").filter(Boolean);
+        const crewId = decodeURIComponent(parts[2] || "");
+        if (parts.length === 3 && method === "PATCH") {
+          const body = await readJsonBody(req);
+          sendJson(res, 200, await v2Store.updateCrew(uid, crewId, body));
+          return;
+        }
+        if (parts.length === 4 && parts[3] === "state" && method === "GET") {
+          const dayParam = url.searchParams.get("day");
+          sendJson(res, 200, await v2Store.getCrewState(uid, crewId, dayParam));
+          return;
+        }
+        if (parts.length === 5 && parts[3] === "entries" && method === "PUT") {
+          const day = Number(parts[4]);
+          const body = await readJsonBody(req);
+          sendJson(res, 200, await v2Store.upsertCrewEntry(uid, crewId, day, body));
+          return;
+        }
+        if (parts.length === 4 && parts[3] === "cheers" && method === "POST") {
+          const body = await readJsonBody(req);
+          sendJson(res, 201, await v2Store.addCrewCheer(uid, crewId, body));
+          return;
+        }
+        if (parts.length === 4 && parts[3] === "leave" && method === "POST") {
+          sendJson(res, 200, await v2Store.leaveCrew(uid, crewId));
+          return;
+        }
+        if (parts.length === 5 && parts[3] === "members" && method === "DELETE") {
+          const targetUid = decodeURIComponent(parts[4]);
+          sendJson(res, 200, await v2Store.removeCrewMember(uid, crewId, targetUid));
+          return;
+        }
+      }
+      if (pathname === "/api/feed" && method === "GET") {
+        const scope = url.searchParams.get("scope") === "following" ? "following" : "crew";
+        const crewId = url.searchParams.get("crewId") || null;
+        sendJson(res, 200, await v2Store.getFeed(uid, { scope, crewId }));
+        return;
+      }
+      if (/^\/api\/feed\/[^/]+\/kudos$/.test(pathname) && method === "POST") {
+        const postId = decodeURIComponent(pathname.split("/")[3]);
+        sendJson(res, 200, await v2Store.toggleFeedKudos(uid, postId));
+        return;
+      }
+      if (isV2DeleteFeed) {
+        const postId = decodeURIComponent(pathname.split("/")[3]);
+        sendJson(res, 200, await v2Store.deleteFeedPost(uid, postId));
+        return;
+      }
+      if (pathname === "/api/v2/workouts/complete" && method === "POST") {
+        const body = await readJsonBody(req);
+        sendJson(res, 201, await v2Store.completeWorkout(uid, body));
+        return;
+      }
+      if (pathname === "/api/v2/export" && method === "GET") {
+        const payload = JSON.stringify(await v2Store.exportUserData(uid), null, 2);
+        res.writeHead(200, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Content-Disposition": 'attachment; filename="75-soft-my-data.json"',
+          "Cache-Control": "no-store",
+          "Content-Length": Buffer.byteLength(payload),
+        });
+        res.end(payload);
+        return;
+      }
+      if (pathname === "/api/v2/export.csv" && method === "GET") {
+        const csv = await v2Store.exportUserCsv(uid);
+        res.writeHead(200, {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": 'attachment; filename="75-soft-my-data.csv"',
+          "Cache-Control": "no-store",
+          "Content-Length": Buffer.byteLength(csv),
+        });
+        res.end(csv);
+        return;
+      }
+      if (pathname.startsWith("/api/users/")) {
+        const parts = pathname.split("/").filter(Boolean);
+        const targetUid = decodeURIComponent(parts[2] || "");
+        if (parts.length === 4 && parts[3] === "profile" && method === "GET") {
+          sendJson(res, 200, await v2Store.getUserProfile(uid, targetUid));
+          return;
+        }
+        if (parts.length === 4 && parts[3] === "follow" && method === "POST") {
+          sendJson(res, 200, await v2Store.followUser(uid, targetUid));
+          return;
+        }
+        if (parts.length === 4 && parts[3] === "follow" && method === "DELETE") {
+          sendJson(res, 200, await v2Store.unfollowUser(uid, targetUid));
+          return;
+        }
+      }
+
+      sendJson(res, 404, { error: "V2 API route not found" });
+      return;
+    }
+
+    /* ---------------- V1 Shared-Passcode API (Web App — UNTOUCHED) ---------------- */
     if (pathname.startsWith("/api/") && DEFAULT_PASSCODE && !isRequestAuthenticated(req)) {
       await store.ready();
       // Allow automated Cloud Scheduler calls to POST /api/sheets/sync if they pass the matching secret header

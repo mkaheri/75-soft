@@ -94,6 +94,7 @@ final class AppleHealthManager {
                 "source": "apple_health",
                 "activityType": mapped.activityType,
                 "chip": mapped.chip,
+                "iconSlug": mapped.iconSlug,
                 "title": mapped.title,
                 "startTime": isoFormatter.string(from: workout.startDate),
                 "endTime": isoFormatter.string(from: workout.endDate),
@@ -223,51 +224,71 @@ final class AppleHealthManager {
         }
     }
 
-    private func mapActivity(_ workout: HKWorkout) -> (chip: String, activityType: String, title: String) {
+    private func mapActivity(_ workout: HKWorkout) -> (chip: String, activityType: String, title: String, iconSlug: String) {
         let isIndoor = (workout.metadata?[HKMetadataKeyIndoorWorkout] as? Bool) ?? false
         switch workout.workoutActivityType {
         case .running, .trackAndField:
-            return ("Run", "Running", isIndoor ? "Indoor Run" : "Outdoor Run")
+            return ("Run", "Running", isIndoor ? "Indoor Run" : "Outdoor Run", "running")
         case .walking:
-            return ("Walk", "Walking", isIndoor ? "Indoor Walk" : "Outdoor Walk")
+            return ("Walk", "Walking", isIndoor ? "Indoor Walk" : "Outdoor Walk", "walking")
         case .hiking:
-            return ("Walk", "Hiking", "Hike")
+            return ("Hike", "Hiking", "Hike", "hiking")
         case .traditionalStrengthTraining:
-            return ("Lift", "Strength Training", "Strength Training")
+            return ("Lift", "Strength Training", "Strength Training", "strength")
         case .functionalStrengthTraining:
-            return ("Lift", "Functional Strength", "Functional Strength")
+            return ("Functional", "Functional Strength", "Functional Strength", "functional-strength")
         case .coreTraining:
-            return ("Lift", "Core Training", "Core Training")
+            return ("Core", "Core Training", "Core Training", "core-training")
         case .pilates:
-            return ("Pilates", "Pilates", "Pilates")
+            return ("Pilates", "Pilates", "Pilates", "pilates")
         case .cycling, .handCycling:
-            return ("Cycle", "Cycling", isIndoor ? "Indoor Cycle" : "Outdoor Cycle")
+            return ("Cycle", "Cycling", isIndoor ? "Indoor Cycle" : "Outdoor Cycle", "cycling")
         case .yoga, .mindAndBody:
-            return ("Yoga", "Yoga", "Yoga")
+            return ("Yoga", "Yoga", "Yoga", "yoga")
         case .tennis:
-            return ("Tennis", "Tennis", "Tennis")
+            return ("Tennis", "Tennis", "Tennis", "tennis")
         case .pickleball:
-            return ("Tennis", "Pickleball", "Pickleball")
+            return ("Pickleball", "Pickleball", "Pickleball", "pickleball")
         case .racquetball, .squash, .tableTennis, .badminton:
-            return ("Tennis", "Racquet Sport", "Racquet Sport")
+            return ("Racquet", "Racquet Sport", "Racquet Sport", "racquet-sport")
         case .swimming:
-            return ("Swim", "Swimming", isIndoor ? "Pool Swim" : "Open Water Swim")
+            return ("Swim", "Swimming", isIndoor ? "Pool Swim" : "Open Water Swim", "swimming")
         case .highIntensityIntervalTraining:
-            return ("HIIT", "HIIT", "HIIT")
+            return ("HIIT", "HIIT", "HIIT", "hiit")
         case .rowing:
-            return ("Row", "Rowing", "Rowing")
+            return ("Rowing", "Rowing", "Rowing", "rowing")
         case .elliptical:
-            return ("Elliptical", "Elliptical", "Elliptical")
+            return ("Elliptical", "Elliptical", "Elliptical", "elliptical")
         case .stairClimbing, .stairs:
-            return ("Stairs", "Stairs", "Stair Climber")
+            return ("Stairs", "Stairs", "Stair Climber", "stair-climber")
         case .basketball:
-            return ("Basketball", "Basketball", "Basketball")
+            return ("Basketball", "Basketball", "Basketball", "basketball")
         case .soccer:
-            return ("Soccer", "Soccer", "Soccer")
+            return ("Soccer", "Soccer", "Soccer", "soccer")
         case .dance, .cardioDance, .socialDance:
-            return ("Dance", "Dance", "Dance")
+            return ("Dance", "Dance", "Dance", "dance")
+        case .boxing:
+            return ("Boxing", "Boxing", "Boxing", "boxing")
+        case .kickboxing, .martialArts:
+            return ("Boxing", "Kickboxing", "Kickboxing", "boxing")
+        case .barre:
+            return ("Barre", "Barre", "Barre", "barre")
+        case .climbing:
+            return ("Climbing", "Climbing", "Climbing", "climbing")
+        case .volleyball:
+            return ("Volleyball", "Volleyball", "Volleyball", "volleyball")
+        case .golf:
+            return ("Golf", "Golf", "Golf", "golf")
+        case .jumpRope:
+            return ("Jump Rope", "Jump Rope", "Jump Rope", "jump-rope")
+        case .flexibility:
+            return ("Mobility", "Mobility & Stretching", "Mobility & Stretching", "mobility")
+        case .cooldown:
+            return ("Recovery", "Recovery", "Cooldown / Recovery", "foam-rolling")
+        case .crossTraining, .mixedCardio:
+            return ("Circuit", "Cross-Training", "Circuit / Cross-Training", "circuit-training")
         default:
-            return ("Other", "Workout", "Workout")
+            return ("Other", "Workout", "Workout", "circuit-training")
         }
     }
 }

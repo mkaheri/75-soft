@@ -3,21 +3,29 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0b0e14" id="themeColorMeta" />
+    <meta name="theme-color" content="#F6F3EE" id="themeColorMeta" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" id="statusBarStyleMeta" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" id="statusBarStyleMeta" />
     <meta name="apple-mobile-web-app-title" content="75 Soft" />
     <meta name="mobile-web-app-capable" content="yes" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <script>
       (function () {
-        var t = "light";
+        var pref = "light";
         try {
-          t = localStorage.getItem("75soft_theme") === "dark" ? "dark" : "light";
+          var saved = localStorage.getItem("75soft_theme");
+          if (saved === "dark" || saved === "light" || saved === "system") pref = saved;
         } catch (e) {}
+        var t = pref === "system"
+          ? (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
+          : pref;
         document.documentElement.setAttribute("data-theme", t);
+        document.documentElement.setAttribute("data-theme-pref", pref);
         document.documentElement.style.colorScheme = t;
         var themeMeta = document.getElementById("themeColorMeta");
-        if (themeMeta) themeMeta.setAttribute("content", t === "dark" ? "#0b0e14" : "#eef2f7");
+        if (themeMeta) themeMeta.setAttribute("content", t === "dark" ? "#110F0E" : "#F6F3EE");
         var statusMeta = document.getElementById("statusBarStyleMeta");
         if (statusMeta) statusMeta.setAttribute("content", t === "dark" ? "black-translucent" : "default");
       })();
@@ -29,7 +37,7 @@
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <!-- One-time Crew Passcode Gate -->
+    <!-- One-time Crew Passcode Gate (Web V1 only) -->
     <div class="passcode-gate hidden" id="passcodeGate" role="dialog" aria-modal="true" aria-labelledby="passcodeTitle">
       <div class="passcode-card glass-card" id="passcodeCard">
         <div class="passcode-mark" aria-hidden="true">
@@ -58,11 +66,25 @@
       </div>
     </div>
 
+    <!-- Native iOS V2 Sign-In Screen (hidden on Web) -->
+    <div class="v2-fullscreen-screen hidden" id="v2AuthScreen" role="dialog" aria-modal="true" aria-label="Sign in to 75 Soft"></div>
+
+    <!-- Native iOS V2 Onboarding & Crew Setup Screen (hidden on Web) -->
+    <div class="v2-fullscreen-screen hidden" id="v2OnboardingScreen" role="dialog" aria-modal="true" aria-label="Choose your start"></div>
+
     <div class="app-shell">
       <header class="top-bar">
         <button type="button" class="brand-home-btn glass-control" id="brandHomeBtn" aria-label="Go to Today">
           <img src="/icon-192.png" alt="" width="24" height="24" />
           <span>75 Soft</span>
+        </button>
+
+        <button type="button" class="v2-profile-pill glass-control hidden" id="v2ProfilePillBtn" aria-label="Open profile">
+          <span class="avatar-sm" id="v2TopAvatar">Y</span>
+          <span class="v2-profile-pill-meta">
+            <span class="v2-profile-pill-name" id="v2TopName">You</span>
+            <span class="v2-profile-pill-crew" id="v2TopCrew">75 Soft</span>
+          </span>
         </button>
 
         <div class="top-bar-center">

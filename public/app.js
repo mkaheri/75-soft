@@ -5,6 +5,10 @@
 import {
   PINNED_WORKOUT_TAGS,
   OTHER_WORKOUT_SUGGESTIONS,
+  WORKOUT_ACTIVITY_TYPES,
+  getWorkoutIconSlug,
+  getWorkoutIconPath,
+  renderWorkoutIcon,
   EXERCISE_GROUPS,
   GROUP_ACCENTS,
   renderExerciseThumb,
@@ -13,16 +17,17 @@ import {
   PRESET_CATEGORIES,
   PRESET_WORKOUTS,
 } from "./exercises.js";
+import { initNativeV2App } from "./v2-native.js";
 
 const ACCENTS = [
-  "#007AFF",
-  "#FF3B30",
-  "#34C759",
-  "#FF9500",
-  "#5856D6",
-  "#AF52DE",
-  "#00A3A3",
-  "#FF2D55",
+  "#E05A3A",
+  "#2E8B57",
+  "#D97706",
+  "#2563EB",
+  "#7C3AED",
+  "#C2410C",
+  "#0F766E",
+  "#B83D20",
 ];
 
 const WORKOUT_TAGS = ["Walk", "Run", "Lift", "Pilates", "Cycle", "Yoga", "Tennis"];
@@ -36,6 +41,7 @@ const CHEER_PRESETS = [
 
 const STORAGE_ME_KEY = "75soft_me";
 const STORAGE_THEME_KEY = "75soft_theme";
+const STORAGE_GYM_DARK_KEY = "75soft_gym_dark_mode";
 const STORAGE_AUTH_TOKEN_KEY = "75soft_auth_token";
 const STORAGE_HEALTH_CONNECTED_KEY = "75soft_apple_health_connected";
 const STORAGE_API_BASE_KEY = "75soft_api_base";
@@ -47,6 +53,15 @@ function isAutoCollapseEnabled() {
   return localStorage.getItem(STORAGE_AUTO_COLLAPSE_KEY) !== "0";
 }
 
+function isGymDarkModeEnabled() {
+  return localStorage.getItem(STORAGE_GYM_DARK_KEY) !== "0";
+}
+
+function getThemePref() {
+  const saved = localStorage.getItem(STORAGE_THEME_KEY);
+  return saved === "dark" || saved === "light" || saved === "system" ? saved : "light";
+}
+
 const STORAGE_HABIT_ORDER_PREFIX = "75soft_habit_order_";
 const DEFAULT_HABIT_ORDER = ["workout", "noAlcohol", "read", "water", "mindful"];
 const HABIT_ORDER_SET = new Set(DEFAULT_HABIT_ORDER);
@@ -54,7 +69,7 @@ const HABIT_META = {
   workout: { label: "45-Min Exercise", accent: "var(--accent-coral)" },
   noAlcohol: { label: "No Alcohol", accent: "var(--accent-emerald)" },
   read: { label: "Read 10 Pages", accent: "var(--accent-amber)" },
-  water: { label: "Drink 3 L Water", accent: "var(--accent-azure)" },
+  water: { label: "Drink 3 L Water", accent: "var(--accent-water)" },
   mindful: { label: "Mindful Eating", accent: "var(--accent-indigo)" },
 };
 
@@ -162,6 +177,10 @@ const appState = {
   pickerSelected: new Set(),
   pickerGroup: "All",
   pickerQuery: "",
+  libGroup: "All",
+  libQuery: "",
+  v2LiveHooks: null,
+  liveMilestoneFired: false,
   tabBarDragging: false,
 };
 
@@ -546,7 +565,7 @@ function loadImageElement(src) {
 
 let activeCropCleanup = null;
 
-async function openPhotoCropModal(source, { accent = "#007AFF", onApply } = {}) {
+async function openPhotoCropModal(source, { accent = "#E05A3A", onApply } = {}) {
   const backdrop = document.getElementById("photoCropBackdrop");
   const canvas = document.getElementById("cropCanvas");
   const stage = document.getElementById("cropStage");
@@ -942,6 +961,76 @@ function bindPasscodeGate() {
 }
 
 async function initApp() {
+  if (isNativeCapacitor()) {
+    await initNativeV2App({
+      escapeHtml,
+      triggerHaptic,
+      showToast,
+      applyTheme,
+      getThemePref,
+      isGymDarkModeEnabled,
+      setGymDarkMode: (enabled) => localStorage.setItem(STORAGE_GYM_DARK_KEY, enabled ? "1" : "0"),
+      isAutoCollapseEnabled,
+      setAutoCollapse: (enabled) => localStorage.setItem(STORAGE_AUTO_COLLAPSE_KEY, enabled ? "1" : "0"),
+      openSheet,
+      closeSheet,
+      openExerciseGuideSheet,
+      openPhotoCropModal,
+      renderWorkoutIcon,
+      getWorkoutIconSlug,
+      apiUrl,
+      isNativeIos,
+      getAppleHealthPlugin,
+      isHealthConnected,
+      setHealthConnected: (v) => (v ? localStorage.setItem(STORAGE_HEALTH_CONNECTED_KEY, "1") : localStorage.removeItem(STORAGE_HEALTH_CONNECTED_KEY)),
+      getApiBase,
+      setApiBase: (v) => (v ? localStorage.setItem(STORAGE_API_BASE_KEY, v) : localStorage.removeItem(STORAGE_API_BASE_KEY)),
+      DEFAULT_NATIVE_API_BASE,
+      STORAGE_API_BASE_KEY,
+      ACCENTS,
+      ICONS,
+      DEFAULT_HABIT_ORDER,
+      HABIT_META,
+      TIME_ZONES,
+      PRESET_CATEGORIES,
+      PRESET_WORKOUTS,
+      EXERCISE_GROUPS,
+      EXERCISE_DATABASE,
+      findDbExercise,
+      PINNED_WORKOUT_TAGS,
+      OTHER_WORKOUT_SUGGESTIONS,
+      formatElapsedClock,
+      getLiveElapsedSeconds,
+      startRestTimer,
+      stopRestTimer,
+      renderAvatarInner,
+      relativeTime,
+      formatDayDate,
+      getChallengeDayIso,
+      lockBodyScroll,
+      unlockBodyScrollIfNoModals,
+      startSharedLiveWorkout: (preset, hooks) => {
+        appState.v2LiveHooks = hooks || null;
+        startLiveWorkout(preset);
+      },
+      positionTabThumb,
+      bindLiquidGlassTabBar,
+      buildRingSvg,
+      getHabitIconSvg,
+      sanitizeHabitOrderClient,
+      formatPace,
+      formatShortTime,
+      formatWorkoutTimeRange,
+      workoutListSignature,
+      getWeekDayRange,
+      formatShortDate,
+      computeLocalActiveDay,
+      closeProfileOverlay,
+      setSaveStatus,
+      isDayEmpty,
+    });
+    return;
+  }
   try {
     const auth = await api("/api/auth/status");
     if (auth.required && !auth.authenticated) {
@@ -1116,7 +1205,9 @@ async function syncAppleHealthForDay(day, { silent = false } = {}) {
     }
 
     const totalMin = rawWorkouts.reduce((sum, w) => sum + (Number(w.durationMinutes) || 0), 0);
-    const nextWorkout = current.workout || totalMin >= 45;
+    const roundedTotalMin = Math.round(totalMin);
+    const nextWorkoutMin = Math.max(Number(current.workoutMinutes) || 0, roundedTotalMin);
+    const nextWorkout = current.workout || roundedTotalMin >= 45;
 
     appState.lastHealthSig[key] = sig;
     if (rawWorkouts.length > 0 && !silent) {
@@ -1124,9 +1215,13 @@ async function syncAppleHealthForDay(day, { silent = false } = {}) {
     }
     await patchEntry(memberId, targetDay, {
       workout: nextWorkout,
+      workoutMinutes: nextWorkoutMin,
       workoutTypes: nextTypes,
       workoutNote: nextTypes.join(" + ").slice(0, 160),
-      workouts: rawWorkouts,
+      workouts: rawWorkouts.map((w) => ({
+        ...w,
+        iconSlug: w.iconSlug || getWorkoutIconSlug(w.chip || w.activityType || w.title),
+      })),
     });
     if (!silent) {
       triggerHaptic(rawWorkouts.length > 0 ? "success" : "light");
@@ -1210,16 +1305,36 @@ async function patchEntry(memberId, day, patch) {
    Theme & Tab Bar Helpers
    ============================================================ */
 
+let systemThemeMqBound = false;
+
+function resolveThemePref(pref) {
+  if (pref === "system") {
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  return pref === "dark" ? "dark" : "light";
+}
+
 function applyTheme(theme) {
-  const resolved = theme === "dark" ? "dark" : "light";
+  const pref = theme === "dark" || theme === "light" || theme === "system" ? theme : "light";
+  const resolved = resolveThemePref(pref);
   document.documentElement.setAttribute("data-theme", resolved);
+  document.documentElement.setAttribute("data-theme-pref", pref);
   document.documentElement.style.colorScheme = resolved;
-  localStorage.setItem(STORAGE_THEME_KEY, resolved);
+  localStorage.setItem(STORAGE_THEME_KEY, pref);
   const meta = document.getElementById("themeColorMeta");
-  if (meta) meta.setAttribute("content", resolved === "dark" ? "#0b0e14" : "#eef2f7");
+  if (meta) meta.setAttribute("content", resolved === "dark" ? "#110F0E" : "#F6F3EE");
   const statusMeta = document.getElementById("statusBarStyleMeta");
   if (statusMeta) {
     statusMeta.setAttribute("content", resolved === "dark" ? "black-translucent" : "default");
+  }
+  if (!systemThemeMqBound && window.matchMedia) {
+    systemThemeMqBound = true;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onSysChange = () => {
+      if (getThemePref() === "system") applyTheme("system");
+    };
+    if (mq.addEventListener) mq.addEventListener("change", onSysChange);
+    else if (mq.addListener) mq.addListener(onSysChange);
   }
 }
 
@@ -1230,7 +1345,8 @@ function positionTabThumb(dragViewOrOffset = null, dragWidthPx = null) {
   const bar = document.querySelector(".tab-bar");
   if (!thumb || !bar) return;
   if (dragViewOrOffset === null && appState.tabBarDragging) return;
-  const activeView = appState.view;
+  const isV2ThreeTab = bar.classList.contains("is-v2-3tab");
+  const activeView = bar.dataset.activeView || appState.view;
   if (typeof dragViewOrOffset === "number") {
     if (thumb.classList.contains("is-hidden")) {
       thumb.classList.remove("is-hidden");
@@ -1248,7 +1364,7 @@ function positionTabThumb(dragViewOrOffset = null, dragWidthPx = null) {
   const targetView = typeof dragViewOrOffset === "string" ? dragViewOrOffset : activeView;
   const btn = bar.querySelector(`.tab-btn[data-view="${targetView}"]`);
   if (!btn) return;
-  if (targetView === "workouts") {
+  if (!isV2ThreeTab && targetView === "workouts") {
     thumb.classList.add("is-hidden");
     const baseW = Number(thumb.dataset.w) || btn.offsetWidth;
     if (baseW > 0) {
@@ -1682,18 +1798,14 @@ function renderTodayView() {
     : null;
 
   let exerciseSubtitle = "";
-  if (selectedWorkoutSummary && workoutMin > 0 && workoutMin < 45 && !exerciseDone) {
-    exerciseSubtitle = `${selectedWorkoutSummary} · ${workoutMin} / 45 min`;
-  } else if (selectedWorkoutSummary && workoutMin > 0) {
-    exerciseSubtitle = `${selectedWorkoutSummary} · ${workoutMin} min`;
+  if (selectedWorkoutSummary && workoutMin > 0) {
+    exerciseSubtitle = `${selectedWorkoutSummary} · ${workoutMin} / 45 min${workoutMin >= 45 ? " ✓" : ""}`;
   } else if (selectedWorkoutSummary) {
     exerciseSubtitle = selectedWorkoutSummary;
-  } else if (workoutMin > 0 && workoutMin < 45 && !exerciseDone) {
-    exerciseSubtitle = `${workoutMin} / 45 min`;
   } else if (workoutMin > 0) {
-    exerciseSubtitle = `${workoutMin} min`;
+    exerciseSubtitle = `${workoutMin} / 45 min${workoutMin >= 45 ? " ✓" : ""}`;
   } else if (exerciseDone) {
-    exerciseSubtitle = "Done";
+    exerciseSubtitle = "45 min target met";
   }
 
   const showCustomWorkoutRow = !isReadOnly && appState.customWorkoutOpen;
@@ -1815,9 +1927,12 @@ function renderTodayView() {
             <div class="health-drawer-content">
               ${stripHtml}
               <div class="workout-activity-head">
-                <div>
-                  <div class="workout-activity-title">${escapeHtml(activeW.title || activeW.activityType)}</div>
-                  ${activeTimeRange ? `<div class="workout-activity-time tabular">${escapeHtml(activeTimeRange)}</div>` : ""}
+                <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                  ${renderWorkoutIcon(activeW.iconSlug || activeW.chip || activeW.title || activeW.activityType, "md")}
+                  <div style="min-width:0;">
+                    <div class="workout-activity-title">${escapeHtml(activeW.title || activeW.activityType)}</div>
+                    ${activeTimeRange ? `<div class="workout-activity-time tabular">${escapeHtml(activeTimeRange)}</div>` : ""}
+                  </div>
                 </div>
                 <span class="workout-source-pill">${escapeHtml(sourceLabel)}</span>
               </div>
@@ -2046,7 +2161,7 @@ function renderTodayView() {
               ${fixedWorkoutSlots
                 .map((tag) => {
                   const active = workoutTypes.some((t) => t.toLowerCase() === tag.toLowerCase());
-                  return `<button type="button" class="workout-slot-btn ${active ? "is-active" : ""}" data-workout-tag="${escapeHtml(tag)}" aria-pressed="${active}" ${disabledAttr}>${escapeHtml(tag)}</button>`;
+                  return `<button type="button" class="workout-slot-btn tag-chip-with-icon ${active ? "is-active" : ""}" data-workout-tag="${escapeHtml(tag)}" aria-pressed="${active}" ${disabledAttr}>${renderWorkoutIcon(tag, "xs")}<span>${escapeHtml(tag)}</span></button>`;
                 })
                 .join("")}
               <button type="button" class="workout-slot-btn is-other-trigger ${appState.customWorkoutOpen ? "is-active" : ""}" id="otherWorkoutBtn" ${disabledAttr}>+ Other</button>
@@ -2057,7 +2172,7 @@ function renderTodayView() {
                     ${extraWorkoutTags
                       .map(
                         (tag) =>
-                          `<span class="workout-extra-chip">${escapeHtml(tag)}${
+                          `<span class="workout-extra-chip tag-chip-with-icon">${renderWorkoutIcon(tag, "xs")}<span>${escapeHtml(tag)}</span>${
                             !isReadOnly
                               ? `<button type="button" data-remove-custom-workout="${escapeHtml(tag)}" aria-label="Remove ${escapeHtml(tag)}">×</button>`
                               : ""
@@ -2085,7 +2200,7 @@ function renderTodayView() {
                 </div>
                 <div class="other-suggestions">
                   ${OTHER_WORKOUT_SUGGESTIONS.map(
-                    (s) => `<button type="button" data-suggest-workout="${escapeHtml(s)}">${escapeHtml(s)}</button>`
+                    (s) => `<button type="button" class="tag-chip-with-icon" data-suggest-workout="${escapeHtml(s)}">${renderWorkoutIcon(s, "xs")}<span>${escapeHtml(s)}</span></button>`
                   ).join("")}
                 </div>
               </div>
@@ -2109,7 +2224,7 @@ function renderTodayView() {
                 <button type="button" class="ctrl-btn is-accent" data-workout-min-set="45" ${disabledAttr}>45m</button>
               </div>
               <span class="ex-target-note tabular ${workoutMin >= 45 ? "is-met" : ""}" id="workoutMinNote">${
-                workoutMin >= 45 ? `${workoutMin}m ✓` : `${workoutMin} / 45m`
+                workoutMin >= 45 ? `${workoutMin} / 45m ✓` : `${workoutMin} / 45m`
               }</span>
             </div>
             <div class="slider-wrap">
@@ -2913,7 +3028,7 @@ function renderTodayView() {
       if (workoutMinInput) workoutMinInput.value = String(val);
       const noteEl = container.querySelector("#workoutMinNote");
       if (noteEl) {
-        noteEl.textContent = val >= 45 ? `${val}m ✓` : `${val} / 45m`;
+        noteEl.textContent = val >= 45 ? `${val} / 45m ✓` : `${val} / 45m`;
         noteEl.classList.toggle("is-met", val >= 45);
       }
     });
@@ -3378,6 +3493,91 @@ function buildMemberRecentWorkouts(memberId) {
    Rendering — WORKOUTS VIEW (Center Circular Button)
    ============================================================ */
 
+function openExerciseGuideSheet(exerciseOrId) {
+  let ex = null;
+  if (exerciseOrId && typeof exerciseOrId === "object") {
+    ex = exerciseOrId;
+  } else {
+    const key = String(exerciseOrId || "").trim();
+    ex =
+      EXERCISE_DATABASE.find((item) => item.id === key) ||
+      WORKOUT_ACTIVITY_TYPES.find(
+        (a) =>
+          a.slug === key.toLowerCase() ||
+          a.chip.toLowerCase() === key.toLowerCase() ||
+          a.activity.toLowerCase() === key.toLowerCase()
+      ) ||
+      findDbExercise(key);
+  }
+  if (!ex) return;
+  const isActivity = Boolean(ex.activity && !ex.group);
+  const title = isActivity ? ex.activity : ex.name;
+  const subtitle = isActivity ? ex.category || "Activity" : `${ex.group || "Strength"} · ${ex.equipment || "Gym"}`;
+  const thumbHtml = isActivity
+    ? renderWorkoutIcon(ex.slug || ex.chip || title, "lg")
+    : ex.kind === "running"
+    ? renderWorkoutIcon(ex.iconSlug || ex.name, "lg")
+    : renderExerciseThumb(ex.ill || "bench", ex.group || "Chest", "md");
+  const pills = [];
+  if (ex.group) pills.push(`<span class="btn-chip is-active" style="pointer-events:none;">${escapeHtml(ex.group)}</span>`);
+  if (ex.category && isActivity) pills.push(`<span class="btn-chip is-active" style="pointer-events:none;">${escapeHtml(ex.category)}</span>`);
+  if (ex.equipment) pills.push(`<span class="btn-chip" style="pointer-events:none;">${escapeHtml(ex.equipment)}</span>`);
+  if (ex.target) pills.push(`<span class="btn-chip" style="pointer-events:none;">Target: ${escapeHtml(ex.target)}</span>`);
+  if (ex.prev) pills.push(`<span class="btn-chip tabular" style="pointer-events:none;">Prev: ${escapeHtml(ex.prev)}</span>`);
+
+  const html = `
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;">
+      ${thumbHtml}
+      <div style="min-width:0;">
+        <div style="font-size:17px;font-weight:700;color:var(--ink-1);">${escapeHtml(title)}</div>
+        <div style="font-size:13px;color:var(--ink-2);">${escapeHtml(subtitle)}</div>
+      </div>
+    </div>
+    <div class="ex-guide-meta">${pills.join("")}</div>
+    <div class="ex-guide-body">${escapeHtml(ex.guide || "Move with control through full range of motion and keep your core braced throughout each rep.")}</div>
+  `;
+  openSheet(title, subtitle, html);
+}
+
+function renderExerciseLibraryRowsHtml(group, query) {
+  const q = String(query || "").trim().toLowerCase();
+  const filtered = EXERCISE_DATABASE.filter((ex) => {
+    if (group && group !== "All" && ex.group !== group) return false;
+    if (q && !`${ex.name} ${ex.group} ${ex.equipment} ${ex.target || ""}`.toLowerCase().includes(q)) {
+      return false;
+    }
+    return true;
+  });
+  if (!filtered.length) {
+    return `<p style="text-align:center;color:var(--ink-2);font-size:13px;padding:16px 0;">No exercises match "${escapeHtml(query)}".</p>`;
+  }
+  const shown = q || group !== "All" ? filtered.slice(0, 60) : filtered.slice(0, 24);
+  const moreCount = Math.max(0, filtered.length - shown.length);
+  return `
+    ${shown
+      .map(
+        (ex) => `
+      <button type="button" class="glass-card library-row" data-open-guide="${escapeHtml(ex.id)}">
+        <div class="library-row-left">
+          ${ex.kind === "running" ? renderWorkoutIcon(ex.iconSlug || ex.name, "sm") : renderExerciseThumb(ex.ill, ex.group, "sm")}
+          <div style="min-width:0;">
+            <div class="library-row-title">${escapeHtml(ex.name)}</div>
+            <div class="library-row-sub">${escapeHtml(ex.group)} · ${escapeHtml(ex.equipment)}</div>
+          </div>
+        </div>
+        <span class="live-ex-info-btn" aria-hidden="true">i</span>
+      </button>
+    `
+      )
+      .join("")}
+    ${
+      moreCount > 0
+        ? `<div style="text-align:center;font-size:12px;color:var(--ink-3);padding:4px 0;">Showing ${shown.length} of ${filtered.length} — search or pick a muscle group to narrow.</div>`
+        : ""
+    }
+  `;
+}
+
 function renderWorkoutsView() {
   const container = document.getElementById("view-workouts");
   if (!container) return;
@@ -3392,7 +3592,7 @@ function renderWorkoutsView() {
 
   const resumeBanner = appState.liveWorkout
     ? `
-      <div class="glass-card workouts-start-card" style="border-color: rgba(40,205,65,0.38);">
+      <div class="glass-card workouts-start-card" style="border-color: rgba(46,139,87,0.42);">
         <div class="workouts-start-meta">
           <span style="color:var(--accent-emerald-ink);">ACTIVE SESSION · ${formatElapsedClock(getLiveElapsedSeconds(appState.liveWorkout))}</span>
           <h2 style="font-size:16px;">${escapeHtml(appState.liveWorkout.title || "Training Session")}</h2>
@@ -3406,17 +3606,17 @@ function renderWorkoutsView() {
     <div class="feed-stack">
       <div class="glass-card workouts-start-card">
         <div class="workouts-start-meta">
-          <h2>Workouts</h2>
-          <span>Day ${activeDay} · 45 min minimum</span>
+          <h2 style="font-family:var(--font-serif);font-size:26px;font-weight:700;letter-spacing:-0.02em;">Workouts</h2>
+          <span>Day ${activeDay} · 45 min minimum target</span>
         </div>
-        <button type="button" class="primary-btn" id="startEmptyWorkoutBtn" style="height:40px;padding:0 16px;">Start Workout</button>
+        <button type="button" class="primary-btn" id="startEmptyWorkoutBtn" style="height:44px;padding:0 18px;">+ Start Workout</button>
       </div>
 
       ${resumeBanner}
 
       <div>
         <div class="section-subhead">
-          <h3>Routines</h3>
+          <h3>Starter 45-Min Presets</h3>
           <span style="font-size:11.5px;color:var(--ink-3);font-weight:600;">${presets.length} templates</span>
         </div>
         <div class="cat-pills-row">
@@ -3426,20 +3626,47 @@ function renderWorkoutsView() {
         </div>
         <div class="preset-grid">
           ${presets
-            .map((p) => {
-              const firstEx = p.exercises[0] ? findDbExercise(p.exercises[0].id) : null;
-              return `
+            .map(
+              (p) => `
                 <button type="button" class="glass-card preset-card" data-start-preset="${escapeHtml(p.id)}">
                   <div class="preset-card-top">
-                    <span class="feed-tag-pill" style="--tag-color:${p.accent};">${escapeHtml(p.tag)}</span>
-                    ${firstEx ? renderExerciseThumb(firstEx.ill, firstEx.group, "sm") : ""}
+                    <span class="feed-tag-pill tag-chip-with-icon" style="--tag-color:${p.accent};">${renderWorkoutIcon(p.iconSlug || p.tag, "xs")}<span>${escapeHtml(p.tag)}</span></span>
+                    ${renderWorkoutIcon(p.iconSlug || p.tag, "sm")}
                   </div>
                   <div class="preset-title">${escapeHtml(p.title)}</div>
                   <div class="preset-sub">${escapeHtml(p.subtitle)}</div>
+                  <div class="preset-card-footer tabular">
+                    <span>${p.exercises.length} ${p.exercises.length === 1 ? "exercise" : "exercises"}</span>
+                    <span>Start →</span>
+                  </div>
                 </button>
-              `;
-            })
+              `
+            )
             .join("")}
+        </div>
+      </div>
+
+      <div>
+        <div class="section-subhead">
+          <h3>Exercise Library</h3>
+          <span style="font-size:11.5px;color:var(--ink-3);font-weight:600;">${EXERCISE_DATABASE.length} exercises</span>
+        </div>
+        <input
+          type="search"
+          class="field-input"
+          id="libSearchInput"
+          placeholder="Search ${EXERCISE_DATABASE.length} exercises or muscle groups..."
+          value="${escapeHtml(appState.libQuery || "")}"
+          aria-label="Search exercise library"
+          style="height:40px;margin-bottom:8px;"
+        />
+        <div class="cat-pills-row" style="margin-bottom:8px;">
+          ${EXERCISE_GROUPS.map(
+            (g) => `<button type="button" class="btn-chip ${(appState.libGroup || "All") === g ? "is-active" : ""}" data-lib-group="${escapeHtml(g)}">${escapeHtml(g)}</button>`
+          ).join("")}
+        </div>
+        <div class="library-card-list" id="libResultsList">
+          ${renderExerciseLibraryRowsHtml(appState.libGroup || "All", appState.libQuery || "")}
         </div>
       </div>
 
@@ -3461,15 +3688,16 @@ function renderWorkoutsView() {
                     (item) => `
                   <button type="button" class="glass-card recent-workout-row" data-recent-post="${item.post ? escapeHtml(item.post.id) : ""}" data-recent-day="${item.day}">
                     <div class="recent-workout-left">
-                      <span class="ex-thumb is-md" style="--ex-accent:${item.kind === "watch" ? "#e11d48" : "#007aff"};">
-                        ${item.kind === "watch" ? ICONS.heartLine : ICONS.dumbbell}
-                      </span>
+                      ${renderWorkoutIcon(item.workout?.iconSlug || item.post?.iconSlug || item.title, "md")}
                       <div style="min-width:0;">
                         <div class="recent-workout-title">${escapeHtml(item.title)}</div>
                         <div class="recent-workout-meta tabular">${escapeHtml(item.sub || `${item.durationMinutes} min`)}</div>
                       </div>
                     </div>
-                    <span class="source-badge ${item.kind === "watch" ? "is-watch" : "is-app"}">${escapeHtml(item.sourceLabel)}</span>
+                    <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                      ${item.durationMinutes >= 45 ? `<span class="workout-45-badge">45m+ ✓</span>` : ""}
+                      <span class="source-badge ${item.kind === "watch" ? "is-watch" : "is-app"}">${escapeHtml(item.sourceLabel)}</span>
+                    </div>
                   </button>
                 `
                   )
@@ -3483,6 +3711,33 @@ function renderWorkoutsView() {
       </div>
     </div>
   `;
+
+  const bindGuideRows = (root) => {
+    root.querySelectorAll("[data-open-guide]").forEach((btn) => {
+      btn.addEventListener("click", () => openExerciseGuideSheet(btn.dataset.openGuide));
+    });
+  };
+  bindGuideRows(container);
+
+  container.querySelector("#libSearchInput")?.addEventListener("input", (e) => {
+    appState.libQuery = e.target.value;
+    const listEl = container.querySelector("#libResultsList");
+    if (listEl) {
+      listEl.innerHTML = renderExerciseLibraryRowsHtml(appState.libGroup || "All", appState.libQuery);
+      bindGuideRows(listEl);
+    }
+  });
+  container.querySelectorAll("[data-lib-group]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      appState.libGroup = btn.dataset.libGroup;
+      container.querySelectorAll("[data-lib-group]").forEach((b) => b.classList.toggle("is-active", b === btn));
+      const listEl = container.querySelector("#libResultsList");
+      if (listEl) {
+        listEl.innerHTML = renderExerciseLibraryRowsHtml(appState.libGroup, appState.libQuery);
+        bindGuideRows(listEl);
+      }
+    });
+  });
 
   container.querySelector("#startEmptyWorkoutBtn")?.addEventListener("click", () => startLiveWorkout(null));
   container.querySelector("#resumeLiveWorkoutBtn")?.addEventListener("click", () => {
@@ -3521,12 +3776,13 @@ function renderWorkoutsView() {
 }
 
 /* ============================================================
-   Live Workout Overlay (Wall-Clock Timer + 59-Ex Visual Picker)
+   Live Workout Overlay (Dark Obsidian Gym Mode + 161-Ex Picker)
    ============================================================ */
 
 function openLiveWorkoutOverlay() {
   const el = document.getElementById("liveWorkoutView");
   if (!el) return;
+  el.dataset.gymDark = isGymDarkModeEnabled() ? "1" : "0";
   el.classList.remove("hidden");
   lockBodyScroll();
   clearInterval(appState.liveTickTimer);
@@ -3535,12 +3791,27 @@ function openLiveWorkoutOverlay() {
     const elapsed = getLiveElapsedSeconds(appState.liveWorkout);
     const clockEl = el.querySelector("#liveElapsedClock");
     if (clockEl) clockEl.textContent = formatElapsedClock(elapsed);
+    const mins = Math.floor(elapsed / 60);
+    const met = elapsed >= 2700;
     const targetEl = el.querySelector("#liveTargetBadge");
     if (targetEl) {
-      const mins = Math.floor(elapsed / 60);
-      const met = mins >= 45;
-      targetEl.textContent = met ? `${mins} min · 45 min target met ✓` : `${45 - mins} min to 45 min target`;
+      targetEl.textContent = met ? `${mins} / 45 min · target met ✓` : `${mins} / 45 min (${45 - mins}m left)`;
       targetEl.classList.toggle("is-met", met);
+    }
+    const fillEl = el.querySelector("#liveMilestoneFill");
+    if (fillEl) {
+      fillEl.style.width = `${Math.min(100, (elapsed / 2700) * 100).toFixed(1)}%`;
+      fillEl.classList.toggle("is-met", met);
+    }
+    const footEl = el.querySelector("#liveMilestoneStatus");
+    if (footEl) {
+      footEl.textContent = met ? `${mins} / 45 min ✓` : `${mins} / 45 min`;
+      footEl.classList.toggle("is-met", met);
+    }
+    if (met && !appState.liveMilestoneFired) {
+      appState.liveMilestoneFired = true;
+      triggerHaptic("success");
+      showToast("45-minute target reached! Keep going or tap Finish.", { celebrate: true });
     }
   }, 1000);
 }
@@ -3559,12 +3830,26 @@ function stopRestTimer() {
   appState.restTimerId = null;
   appState.restTimerSec = 0;
   document.getElementById("liveRestPill")?.remove();
+  const mount = document.getElementById("liveRestMount");
+  if (mount) mount.innerHTML = "";
 }
 
-function startRestTimer(seconds = 90) {
-  stopRestTimer();
-  appState.restTimerSec = seconds;
-  const renderPill = () => {
+function renderActiveRestTimer() {
+  if (appState.restTimerSec <= 0) return;
+  const mount = document.getElementById("liveRestMount");
+  const innerHtml = `
+    <span style="font-size:11px;font-weight:700;color:var(--ink-2);letter-spacing:0.04em;">REST</span>
+    <button type="button" class="ctrl-btn" data-rest-delta="-15" style="height:28px;padding:0 9px;font-size:11.5px;">−15</button>
+    <span class="rest-timer-clock tabular" style="font-size:14px;font-weight:700;">${formatElapsedClock(appState.restTimerSec)}</span>
+    <button type="button" class="ctrl-btn" data-rest-delta="15" style="height:28px;padding:0 9px;font-size:11.5px;">+15</button>
+    <button type="button" class="ctrl-btn" data-rest-skip="1" style="height:28px;padding:0 9px;font-size:11.5px;">Skip</button>
+  `;
+  let targetEl = null;
+  if (mount) {
+    document.getElementById("liveRestPill")?.remove();
+    mount.innerHTML = `<div class="live-rest-inline" id="liveRestInline">${innerHtml}</div>`;
+    targetEl = mount.querySelector("#liveRestInline");
+  } else {
     let pill = document.getElementById("liveRestPill");
     if (!pill) {
       pill = document.createElement("div");
@@ -3572,23 +3857,23 @@ function startRestTimer(seconds = 90) {
       pill.className = "rest-timer-pill";
       document.body.appendChild(pill);
     }
-    pill.innerHTML = `
-      <span style="font-size:11px;font-weight:700;color:var(--ink-2);">REST</span>
-      <button type="button" class="ctrl-btn" data-rest-delta="-15" style="height:26px;padding:0 8px;font-size:11px;">−15</button>
-      <span class="rest-timer-clock tabular">${formatElapsedClock(appState.restTimerSec)}</span>
-      <button type="button" class="ctrl-btn" data-rest-delta="15" style="height:26px;padding:0 8px;font-size:11px;">+15</button>
-      <button type="button" class="ctrl-btn" data-rest-skip="1" style="height:26px;padding:0 8px;font-size:11px;">Skip</button>
-    `;
-    pill.querySelectorAll("[data-rest-delta]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        appState.restTimerSec = Math.max(0, appState.restTimerSec + Number(btn.dataset.restDelta));
-        if (appState.restTimerSec <= 0) stopRestTimer();
-        else renderPill();
-      });
+    pill.innerHTML = innerHtml;
+    targetEl = pill;
+  }
+  targetEl?.querySelectorAll("[data-rest-delta]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      appState.restTimerSec = Math.max(0, appState.restTimerSec + Number(btn.dataset.restDelta));
+      if (appState.restTimerSec <= 0) stopRestTimer();
+      else renderActiveRestTimer();
     });
-    pill.querySelector("[data-rest-skip]")?.addEventListener("click", stopRestTimer);
-  };
-  renderPill();
+  });
+  targetEl?.querySelector("[data-rest-skip]")?.addEventListener("click", stopRestTimer);
+}
+
+function startRestTimer(seconds = 90) {
+  stopRestTimer();
+  appState.restTimerSec = seconds;
+  renderActiveRestTimer();
   appState.restTimerId = setInterval(() => {
     appState.restTimerSec -= 1;
     if (appState.restTimerSec <= 0) {
@@ -3596,7 +3881,7 @@ function startRestTimer(seconds = 90) {
       triggerHaptic("success");
       showToast("Rest complete — next set!");
     } else {
-      const clock = document.querySelector("#liveRestPill .rest-timer-clock");
+      const clock = document.querySelector("#liveRestInline .rest-timer-clock, #liveRestPill .rest-timer-clock");
       if (clock) clock.textContent = formatElapsedClock(appState.restTimerSec);
     }
   }, 1000);
@@ -3613,6 +3898,7 @@ function startLiveWorkout(preset = null) {
           group: db.group,
           kind: db.kind,
           ill: db.ill,
+          iconSlug: db.iconSlug,
           prev: db.prev,
           sets: item.sets.map((s) =>
             db.kind === "running"
@@ -3623,12 +3909,14 @@ function startLiveWorkout(preset = null) {
       })
     : [];
 
+  appState.liveMilestoneFired = false;
   appState.liveWorkout = {
     title: preset ? preset.title : getDefaultSessionTitle(),
+    iconSlug: preset?.iconSlug || getWorkoutIconSlug(preset?.tag || "strength"),
     startedAtMs: Date.now(),
     pausedAccumSec: 0,
     paused: false,
-    day: getEffectiveActiveDay(),
+    day: appState.v2LiveHooks?.day || getEffectiveActiveDay(),
     exercises,
   };
   saveLiveWorkoutToStorage(appState.liveWorkout);
@@ -3640,9 +3928,11 @@ function renderLiveWorkoutOverlay() {
   const el = document.getElementById("liveWorkoutView");
   const lw = appState.liveWorkout;
   if (!el || !lw) return;
+  el.dataset.gymDark = isGymDarkModeEnabled() ? "1" : "0";
   const elapsed = getLiveElapsedSeconds(lw);
   const mins = Math.floor(elapsed / 60);
-  const met = mins >= 45;
+  const met = elapsed >= 2700;
+  const fillPct = Math.min(100, (elapsed / 2700) * 100).toFixed(1);
 
   const exCardsHtml = lw.exercises
     .map((ex, exIdx) => {
@@ -3670,13 +3960,16 @@ function renderLiveWorkoutOverlay() {
         <article class="glass-card live-ex-card">
           <div class="detail-ex-head" style="justify-content:space-between;">
             <div style="display:flex;align-items:center;gap:9px;min-width:0;">
-              ${renderExerciseThumb(ex.ill, ex.group, "md")}
+              ${isRun ? renderWorkoutIcon(ex.iconSlug || ex.name, "md") : renderExerciseThumb(ex.ill, ex.group, "md")}
               <div style="min-width:0;">
                 <div style="font-size:14.5px;font-weight:750;color:var(--ink-1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(ex.name)}</div>
                 <div style="font-size:11.5px;color:var(--ink-2);">${escapeHtml(ex.group)}</div>
               </div>
             </div>
-            <button type="button" class="ctrl-btn" data-remove-ex="${exIdx}" aria-label="Remove exercise" style="height:28px;padding:0 8px;color:var(--accent-coral);">${ICONS.trash}</button>
+            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+              <button type="button" class="live-ex-info-btn" data-guide-ex="${escapeHtml(ex.id)}" aria-label="Exercise guide for ${escapeHtml(ex.name)}">i</button>
+              <button type="button" class="ctrl-btn" data-remove-ex="${exIdx}" aria-label="Remove exercise" style="height:30px;padding:0 8px;color:var(--accent-danger);">${ICONS.trash}</button>
+            </div>
           </div>
           <div class="live-sets-table">
             <div class="live-set-head">
@@ -3688,7 +3981,7 @@ function renderLiveWorkoutOverlay() {
             </div>
             ${rowsHtml}
           </div>
-          <button type="button" class="soft-btn" data-add-set-ex="${exIdx}" style="height:32px;font-size:12.5px;width:100%;">+ Add ${isRun ? "Split" : "Set"}</button>
+          <button type="button" class="soft-btn" data-add-set-ex="${exIdx}" style="height:40px;font-size:13px;width:100%;">+ Add ${isRun ? "Split" : "Set"}</button>
         </article>
       `;
     })
@@ -3697,27 +3990,39 @@ function renderLiveWorkoutOverlay() {
   el.innerHTML = `
     <div class="overlay-inner">
       <div class="overlay-topbar">
-        <button type="button" class="ctrl-btn" id="minimizeLiveBtn">Back</button>
+        <button type="button" class="ctrl-btn" id="minimizeLiveBtn" style="min-height:40px;">Back</button>
         <span class="overlay-title">Live Workout</span>
-        <button type="button" class="btn-finish-live" id="finishLiveBtn">Finish</button>
+        <button type="button" class="btn-finish-live" id="finishLiveBtn" style="min-height:40px;">Finish</button>
       </div>
 
       <div class="glass-card" style="padding:12px 14px;">
-        <input type="text" class="field-input" id="liveTitleInput" maxlength="80" value="${escapeHtml(lw.title)}" aria-label="Workout title" style="font-size:16px;font-weight:750;height:40px;" />
+        <input type="text" class="field-input" id="liveTitleInput" maxlength="80" value="${escapeHtml(lw.title)}" aria-label="Workout title" style="font-size:16px;font-weight:750;height:44px;" />
       </div>
 
-      <div class="glass-card live-timer-card">
-        <div>
-          <div class="live-timer-clock tabular" id="liveElapsedClock">${formatElapsedClock(elapsed)}</div>
-          <div class="live-target-badge tabular ${met ? "is-met" : ""}" id="liveTargetBadge">${
-            met ? `${mins} min · 45 min target met ✓` : `${45 - mins} min to 45 min target`
-          }</div>
+      <div class="glass-card live-timer-card" style="flex-direction:column;align-items:stretch;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <div>
+            <div class="live-timer-clock tabular" id="liveElapsedClock">${formatElapsedClock(elapsed)}</div>
+            <div class="live-target-badge tabular ${met ? "is-met" : ""}" id="liveTargetBadge">${
+              met ? `${mins} / 45 min · target met ✓` : `${mins} / 45 min (${45 - mins}m left)`
+            }</div>
+          </div>
+          <div class="row-actions-inline">
+            <button type="button" class="ctrl-btn" id="pauseLiveBtn" style="height:42px;padding:0 14px;">
+              ${lw.paused ? `${ICONS.play} Resume` : `${ICONS.pause} Pause`}
+            </button>
+            <button type="button" class="danger-btn" id="cancelLiveBtn" style="height:42px;">Cancel</button>
+          </div>
         </div>
-        <div class="row-actions-inline">
-          <button type="button" class="ctrl-btn" id="pauseLiveBtn" style="height:36px;padding:0 12px;">
-            ${lw.paused ? `${ICONS.play} Resume` : `${ICONS.pause} Pause`}
-          </button>
-          <button type="button" class="danger-btn" id="cancelLiveBtn" style="height:36px;">Cancel</button>
+        <div class="live-milestone-wrap">
+          <div class="live-milestone-track">
+            <div class="live-milestone-fill ${met ? "is-met" : ""}" id="liveMilestoneFill" style="width:${fillPct}%;"></div>
+          </div>
+          <div class="live-milestone-label">
+            <span>0m</span>
+            <span>45m min target</span>
+            <span id="liveMilestoneStatus" class="${met ? "is-met" : ""}">${met ? `${mins} / 45 min ✓` : `${mins} / 45 min`}</span>
+          </div>
         </div>
       </div>
 
@@ -3726,17 +4031,26 @@ function renderLiveWorkoutOverlay() {
           ? `<div class="feed-stack">${exCardsHtml}</div>`
           : `<div class="glass-card empty-state-card">
               <h3>Blank Session Ready</h3>
-              <p>Add any combination of strength lifts or running splits from the 59-exercise library.</p>
+              <p>Add any combination of strength lifts or running splits from the ${EXERCISE_DATABASE.length}-exercise library.</p>
             </div>`
       }
-
-      <button type="button" class="primary-btn is-full" id="openExercisePickerBtn">+ Add Exercise</button>
+    </div>
+    <div class="live-sticky-footer">
+      <div id="liveRestMount" style="display:flex;justify-content:center;"></div>
+      <button type="button" class="primary-btn is-full" id="openExercisePickerBtn" style="height:48px;">+ Add Exercise</button>
     </div>
   `;
 
+  if (appState.restTimerSec > 0) renderActiveRestTimer();
+
+  const notifyClose = () => {
+    if (appState.v2LiveHooks?.onClose) appState.v2LiveHooks.onClose();
+    else renderWorkoutsView();
+  };
+
   el.querySelector("#minimizeLiveBtn")?.addEventListener("click", () => {
     closeLiveWorkoutOverlay();
-    renderWorkoutsView();
+    notifyClose();
   });
   el.querySelector("#liveTitleInput")?.addEventListener("input", (e) => {
     lw.title = e.target.value;
@@ -3756,13 +4070,18 @@ function renderLiveWorkoutOverlay() {
   el.querySelector("#cancelLiveBtn")?.addEventListener("click", () => {
     if (!window.confirm("Discard this active workout?")) return;
     appState.liveWorkout = null;
+    appState.v2LiveHooks = null;
     saveLiveWorkoutToStorage(null);
     closeLiveWorkoutOverlay();
-    renderWorkoutsView();
+    notifyClose();
     showToast("Workout discarded");
   });
   el.querySelector("#finishLiveBtn")?.addEventListener("click", finishLiveWorkout);
   el.querySelector("#openExercisePickerBtn")?.addEventListener("click", openExercisePickerSheet);
+
+  el.querySelectorAll("[data-guide-ex]").forEach((btn) => {
+    btn.addEventListener("click", () => openExerciseGuideSheet(btn.dataset.guideEx));
+  });
 
   el.querySelectorAll("[data-set-ex]").forEach((inp) => {
     inp.addEventListener("change", () => {
@@ -3827,7 +4146,7 @@ function renderExercisePickerSheet() {
 
   const html = `
     <div class="picker-shell">
-      <input type="search" class="field-input" id="pickerSearchInput" placeholder="Search 59 exercises..." value="${escapeHtml(appState.pickerQuery)}" aria-label="Search exercises" style="height:38px;flex-shrink:0;" />
+      <input type="search" class="field-input" id="pickerSearchInput" placeholder="Search ${EXERCISE_DATABASE.length} exercises..." value="${escapeHtml(appState.pickerQuery)}" aria-label="Search exercises" style="height:40px;flex-shrink:0;" />
       <div class="cat-pills-row" style="flex-shrink:0;padding-bottom:2px;">
         ${EXERCISE_GROUPS.map(
           (g) => `<button type="button" class="btn-chip ${g === group ? "is-active" : ""}" data-picker-group="${escapeHtml(g)}">${escapeHtml(g)}</button>`
@@ -3842,7 +4161,7 @@ function renderExercisePickerSheet() {
                   return `
                     <button type="button" class="picker-item ${sel ? "is-selected" : ""}" data-pick-ex="${escapeHtml(ex.id)}">
                       <div class="picker-item-left">
-                        ${renderExerciseThumb(ex.ill, ex.group, "md")}
+                        ${ex.kind === "running" ? renderWorkoutIcon(ex.iconSlug || ex.name, "md") : renderExerciseThumb(ex.ill, ex.group, "md")}
                         <div style="min-width:0;">
                           <div class="picker-item-name">${escapeHtml(ex.name)}</div>
                           <div class="picker-item-sub">${escapeHtml(ex.group)} · ${escapeHtml(ex.equipment)}</div>
@@ -3857,7 +4176,7 @@ function renderExercisePickerSheet() {
         }
       </div>
       <div class="picker-footer">
-        <button type="button" class="primary-btn is-full" id="confirmPickerAddBtn" ${count === 0 ? "disabled" : ""}>
+        <button type="button" class="primary-btn is-full" id="confirmPickerAddBtn" ${count === 0 ? "disabled" : ""} style="height:48px;">
           ${count === 0 ? "Select Exercises" : `Add ${count} ${count === 1 ? "Exercise" : "Exercises"}`}
         </button>
       </div>
@@ -3913,6 +4232,7 @@ function renderExercisePickerSheet() {
         group: db.group,
         kind: db.kind,
         ill: db.ill,
+        iconSlug: db.iconSlug,
         prev: db.prev,
         sets: [{ a: db.defaultA, b: db.defaultB, done: false }],
       });
@@ -3923,10 +4243,11 @@ function renderExercisePickerSheet() {
   });
 }
 
-async function finishLiveWorkout() {
+function finishLiveWorkout() {
   const lw = appState.liveWorkout;
-  const me = findMember(appState.meId) || appState.data.members[0];
-  if (!lw || !me) return;
+  const hooks = appState.v2LiveHooks;
+  const me = findMember(appState.meId) || appState.data?.members?.[0];
+  if (!lw || (!hooks?.onComplete && !me)) return;
 
   const elapsedSec = getLiveElapsedSeconds(lw);
   const durationMinutes = Math.max(1, Math.round(elapsedSec / 60) || 1);
@@ -3980,49 +4301,111 @@ async function finishLiveWorkout() {
   const hasRun = summaryExercises.some((e) => e.kind === "running");
   const hasStrength = summaryExercises.some((e) => e.kind === "strength");
   const avgPace = totalMiles > 0 && totalRunMin > 0 ? formatPace(totalRunMin, totalMiles) : null;
-  const metrics = [{ label: "Time", val: `${durationMinutes}m` }];
+  const metrics = [{ label: "Duration", val: `${durationMinutes} / 45m` }];
   if (totalMiles > 0) metrics.push({ label: "Dist", val: `${totalMiles.toFixed(2)} mi` });
   if (avgPace) metrics.push({ label: "Pace", val: avgPace });
-  if (totalVolume > 0) metrics.push({ label: "Vol", val: `${Math.round(totalVolume).toLocaleString()} lb` });
+  if (totalVolume > 0) metrics.push({ label: "Volume", val: `${Math.round(totalVolume).toLocaleString()} lb` });
   if (doneSets > 0) metrics.push({ label: "Sets", val: String(doneSets) });
 
-  const finishBtn = document.getElementById("finishLiveBtn");
-  if (finishBtn) {
-    finishBtn.disabled = true;
-    finishBtn.textContent = "Saving...";
-  }
-  try {
-    const res = await api("/api/workouts/complete", {
-      method: "POST",
-      body: JSON.stringify({
-        memberId: me.id,
-        day: lw.day || getEffectiveActiveDay(),
-        title: String(lw.title || "").trim() || getDefaultSessionTitle(),
-        tag: hasRun && hasStrength ? "Hybrid" : hasRun ? "Running" : "Strength",
-        tagColor: hasRun && !hasStrength ? "#16a34a" : durationMinutes >= 45 ? "#28cd41" : "#007aff",
-        durationMinutes,
-        distanceMiles: totalMiles > 0 ? Math.round(totalMiles * 100) / 100 : null,
-        avgPace,
-        totalVolume: Math.round(totalVolume),
-        doneSets,
-        metrics: metrics.slice(0, 4),
-        exercises: summaryExercises,
-      }),
-    });
-    if (res?.state) appState.data = res.state;
-    appState.liveWorkout = null;
-    saveLiveWorkoutToStorage(null);
-    closeLiveWorkoutOverlay();
-    triggerHaptic("success");
-    showToast("Workout saved & shared to Feed!", { celebrate: durationMinutes >= 45 });
-    setView("feed");
-  } catch (err) {
-    if (finishBtn) {
-      finishBtn.disabled = false;
-      finishBtn.textContent = "Finish";
+  const title = String(lw.title || "").trim() || getDefaultSessionTitle();
+  const tag = hasRun && hasStrength ? "Hybrid" : hasRun ? "Running" : "Strength";
+  const iconSlug = lw.iconSlug || getWorkoutIconSlug(hasRun ? "running" : title || "strength");
+  const tagColor = hasRun && !hasStrength ? "#2E8B57" : durationMinutes >= 45 ? "#2E8B57" : "#E05A3A";
+
+  let postToFeed = true;
+  const html = `
+    <div class="feed-stack">
+      <div style="display:flex;align-items:center;gap:12px;">
+        ${renderWorkoutIcon(iconSlug, "lg")}
+        <div style="min-width:0;flex:1;">
+          <div style="font-size:17px;font-weight:700;color:var(--ink-1);">${escapeHtml(title)}</div>
+          <div style="display:flex;align-items:center;gap:6px;margin-top:3px;flex-wrap:wrap;">
+            <span class="feed-tag-pill" style="--tag-color:${tagColor};">${escapeHtml(tag)}</span>
+            ${durationMinutes >= 45 ? `<span class="workout-45-badge">45m+ Goal Met ✓</span>` : `<span class="tabular" style="font-size:12px;color:var(--ink-2);">${durationMinutes} / 45 min</span>`}
+          </div>
+        </div>
+      </div>
+
+      <div class="feed-metrics-bar tabular">
+        ${metrics
+          .slice(0, 4)
+          .map((m) => `<span class="feed-metric-pill"><strong>${escapeHtml(m.val)}</strong><span>${escapeHtml(m.label)}</span></span>`)
+          .join("")}
+      </div>
+
+      <div class="toggle-line" style="padding:10px 12px;border-radius:14px;background:var(--glass-bg-sub);border:1px solid var(--border-hairline);">
+        <span>Post to Crew Feed</span>
+        <button type="button" class="ios-switch is-on" id="finishPostFeedSwitch" role="switch" aria-checked="true" aria-label="Post to Crew Feed"><span class="switch-track"></span></button>
+      </div>
+
+      <div class="field-group">
+        <label class="field-label" for="finishCaptionInput">Caption (optional)</label>
+        <input type="text" class="field-input" id="finishCaptionInput" maxlength="240" placeholder="Quick note about this session..." />
+      </div>
+
+      <button type="button" class="primary-btn is-full" id="confirmFinishWorkoutBtn" style="height:48px;">Save Workout</button>
+    </div>
+  `;
+
+  openSheet("Finish Workout", `Day ${lw.day || getEffectiveActiveDay()} Summary`, html);
+  const body = document.getElementById("sheetBody");
+  body.querySelector("#finishPostFeedSwitch")?.addEventListener("click", (e) => {
+    postToFeed = !postToFeed;
+    e.currentTarget.classList.toggle("is-on", postToFeed);
+    e.currentTarget.setAttribute("aria-checked", String(postToFeed));
+  });
+
+  body.querySelector("#confirmFinishWorkoutBtn")?.addEventListener("click", async (e) => {
+    const saveBtn = e.currentTarget;
+    saveBtn.disabled = true;
+    saveBtn.textContent = "Saving...";
+    const caption = String(body.querySelector("#finishCaptionInput")?.value || "").trim();
+    const payload = {
+      day: lw.day || getEffectiveActiveDay(),
+      title,
+      tag,
+      iconSlug,
+      tagColor,
+      durationMinutes,
+      distanceMiles: totalMiles > 0 ? Math.round(totalMiles * 100) / 100 : null,
+      avgPace,
+      totalVolume: Math.round(totalVolume),
+      doneSets,
+      metrics: metrics.slice(0, 4),
+      exercises: summaryExercises,
+      postToFeed,
+      caption,
+    };
+
+    try {
+      if (hooks?.onComplete) {
+        await hooks.onComplete(payload);
+        appState.liveWorkout = null;
+        appState.v2LiveHooks = null;
+        saveLiveWorkoutToStorage(null);
+        closeSheet();
+        closeLiveWorkoutOverlay();
+        triggerHaptic("success");
+        return;
+      }
+      const res = await api("/api/workouts/complete", {
+        method: "POST",
+        body: JSON.stringify({ ...payload, memberId: me.id }),
+      });
+      if (res?.state) appState.data = res.state;
+      appState.liveWorkout = null;
+      saveLiveWorkoutToStorage(null);
+      closeSheet();
+      closeLiveWorkoutOverlay();
+      triggerHaptic("success");
+      showToast(postToFeed ? "Workout saved & shared to Feed!" : "Workout saved!", { celebrate: durationMinutes >= 45 });
+      setView("feed");
+    } catch (err) {
+      saveBtn.disabled = false;
+      saveBtn.textContent = "Save Workout";
+      showToast(`Could not save workout: ${err.message}`);
     }
-    showToast(`Could not save workout: ${err.message}`);
-  }
+  });
 }
 
 /* ============================================================
@@ -4038,7 +4421,7 @@ function renderFeedView() {
   const cardsHtml = posts.length
     ? posts
         .map((post) => {
-          const author = findMember(post.authorMemberId) || { name: "Member", initials: "M", accent: "#007AFF" };
+          const author = findMember(post.authorMemberId) || { name: "Member", initials: "M", accent: "#E05A3A" };
           const likes = Array.isArray(post.likeMemberIds) ? post.likeMemberIds : [];
           const comments = Array.isArray(post.comments) ? post.comments : [];
           const likedByMe = me && likes.includes(me.id);
@@ -4068,7 +4451,7 @@ function renderFeedView() {
                     <div class="feed-author-sub tabular">Day ${post.day} · ${escapeHtml(relativeTime(post.createdAt))}</div>
                   </div>
                 </button>
-                <span class="feed-tag-pill" style="--tag-color:${escapeHtml(post.tagColor || "#007aff")};">${escapeHtml(post.tag || "Workout")}</span>
+                <span class="feed-tag-pill tag-chip-with-icon" style="--tag-color:${escapeHtml(post.tagColor || "#E05A3A")};">${renderWorkoutIcon(post.iconSlug || post.tag || post.title, "xs")}<span>${escapeHtml(post.tag || "Workout")}</span></span>
               </div>
 
               <div class="feed-title">${escapeHtml(post.title)}</div>
@@ -4212,7 +4595,7 @@ function renderFeedView() {
 function openWorkoutDetailSheet(postId) {
   const post = (appState.data?.feedPosts || []).find((p) => p.id === postId);
   if (!post) return;
-  const author = findMember(post.authorMemberId) || { name: "Member", initials: "M", accent: "#007AFF" };
+  const author = findMember(post.authorMemberId) || { name: "Member", initials: "M", accent: "#E05A3A" };
   const me = findMember(appState.meId);
   const canDelete = Boolean(me && me.id === post.authorMemberId);
   const metrics = Array.isArray(post.metrics) && post.metrics.length
@@ -4328,7 +4711,7 @@ function openCommentsSheet(postId) {
         comments.length
           ? comments
               .map((c) => {
-                const a = findMember(c.authorMemberId) || { name: "Member", initials: "M", accent: "#007AFF" };
+                const a = findMember(c.authorMemberId) || { name: "Member", initials: "M", accent: "#E05A3A" };
                 return `
                   <div class="comment-row">
                     <button type="button" data-comment-profile="${escapeHtml(a.id)}" style="flex-shrink:0;">
@@ -4460,13 +4843,16 @@ function renderProfileView() {
                     (item) => `
                   <button type="button" class="glass-card recent-workout-row" data-prof-post="${item.post ? escapeHtml(item.post.id) : ""}">
                     <div class="recent-workout-left">
-                      <span class="ex-thumb is-md" style="--ex-accent:${item.kind === "watch" ? "#e11d48" : "#007aff"};">${item.kind === "watch" ? ICONS.heartLine : ICONS.dumbbell}</span>
+                      ${renderWorkoutIcon(item.workout?.iconSlug || item.post?.iconSlug || item.title, "md")}
                       <div>
                         <div class="recent-workout-title">${escapeHtml(item.title)}</div>
                         <div class="recent-workout-meta tabular">${escapeHtml(item.sub || `${item.durationMinutes} min`)}</div>
                       </div>
                     </div>
-                    <span class="source-badge ${item.kind === "watch" ? "is-watch" : "is-app"}">${escapeHtml(item.sourceLabel)}</span>
+                    <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                      ${item.durationMinutes >= 45 ? `<span class="workout-45-badge">45m+ ✓</span>` : ""}
+                      <span class="source-badge ${item.kind === "watch" ? "is-watch" : "is-app"}">${escapeHtml(item.sourceLabel)}</span>
+                    </div>
                   </button>
                 `
                   )
@@ -4584,13 +4970,16 @@ function openProfileOverlay(memberId) {
                     (item) => `
                   <button type="button" class="glass-card recent-workout-row" data-ov-post="${item.post ? escapeHtml(item.post.id) : ""}">
                     <div class="recent-workout-left">
-                      <span class="ex-thumb is-md" style="--ex-accent:${item.kind === "watch" ? "#e11d48" : "#007aff"};">${item.kind === "watch" ? ICONS.heartLine : ICONS.dumbbell}</span>
+                      ${renderWorkoutIcon(item.workout?.iconSlug || item.post?.iconSlug || item.title, "md")}
                       <div>
                         <div class="recent-workout-title">${escapeHtml(item.title)}</div>
                         <div class="recent-workout-meta tabular">${escapeHtml(item.sub || `${item.durationMinutes} min`)}</div>
                       </div>
                     </div>
-                    <span class="source-badge ${item.kind === "watch" ? "is-watch" : "is-app"}">${escapeHtml(item.sourceLabel)}</span>
+                    <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                      ${item.durationMinutes >= 45 ? `<span class="workout-45-badge">45m+ ✓</span>` : ""}
+                      <span class="source-badge ${item.kind === "watch" ? "is-watch" : "is-app"}">${escapeHtml(item.sourceLabel)}</span>
+                    </div>
                   </button>
                 `
                   )
@@ -5206,7 +5595,7 @@ function openCheerSheet(toMemberId) {
 function openSettingsSheet(preserveScroll = false) {
   const ch = appState.data.challenge;
   const sheets = appState.data.sheetsSync || {};
-  const curTheme = document.documentElement.getAttribute("data-theme") || "light";
+  const themePref = getThemePref();
   const todayIso = new Date().toISOString().slice(0, 10);
 
   const manageRows = appState.data.members
@@ -5251,8 +5640,21 @@ function openSettingsSheet(preserveScroll = false) {
       <div class="settings-section">
         <h3>Appearance</h3>
         <div class="ios-seg">
-          <button type="button" class="${curTheme === "light" ? "is-active" : ""}" data-set-theme="light">Light Glass</button>
-          <button type="button" class="${curTheme === "dark" ? "is-active" : ""}" data-set-theme="dark">Dark Glass</button>
+          <button type="button" class="${themePref === "light" ? "is-active" : ""}" data-set-theme="light">Light Glass</button>
+          <button type="button" class="${themePref === "dark" ? "is-active" : ""}" data-set-theme="dark">Dark Obsidian</button>
+          <button type="button" class="${themePref === "system" ? "is-active" : ""}" data-set-theme="system">System</button>
+        </div>
+        <div class="toggle-line" style="margin-top:8px;">
+          <span>Always use Dark Obsidian in Live Workout</span>
+          <button
+            type="button"
+            class="ios-switch ${isGymDarkModeEnabled() ? "is-on" : ""}"
+            id="gymDarkSwitch"
+            role="switch"
+            aria-label="Always use Dark Obsidian in Live Workout"
+            aria-checked="${isGymDarkModeEnabled()}"
+            style="${isGymDarkModeEnabled() ? "--accent-amber: var(--accent-azure);" : ""}"
+          ><span class="switch-track"></span></button>
         </div>
         <div class="toggle-line" style="margin-top:8px;">
           <span>Auto-collapse completed habits</span>
@@ -5488,6 +5890,18 @@ function openSettingsSheet(preserveScroll = false) {
     });
   });
 
+  body.querySelector("#gymDarkSwitch")?.addEventListener("click", (e) => {
+    const next = !isGymDarkModeEnabled();
+    localStorage.setItem(STORAGE_GYM_DARK_KEY, next ? "1" : "0");
+    const sw = e.currentTarget;
+    sw.classList.toggle("is-on", next);
+    sw.setAttribute("aria-checked", String(next));
+    sw.style.setProperty("--accent-amber", next ? "var(--accent-azure)" : "");
+    const liveEl = document.getElementById("liveWorkoutView");
+    if (liveEl) liveEl.dataset.gymDark = next ? "1" : "0";
+    triggerHaptic("light");
+  });
+
   body.querySelector("#autoCollapseSwitch")?.addEventListener("click", (e) => {
     const next = !isAutoCollapseEnabled();
     localStorage.setItem(STORAGE_AUTO_COLLAPSE_KEY, next ? "1" : "0");
@@ -5605,7 +6019,7 @@ function openSettingsSheet(preserveScroll = false) {
       if (!file) return;
       const member = findMember(id);
       openPhotoCropModal(file, {
-        accent: member?.accent || "#007AFF",
+        accent: member?.accent || "#E05A3A",
         async onApply(dataUrl) {
           try {
             const res = await api(`/api/members/${encodeURIComponent(id)}`, {
@@ -5759,365 +6173,364 @@ function renderAll() {
   if (appState.view === "profile") renderProfileView();
 }
 
-function bindEvents() {
-  (function bindLiquidGlassTabBar() {
-    const bar = document.querySelector(".tab-bar");
-    const thumb = document.getElementById("tabThumb");
-    if (!bar || !thumb) return;
-    const views = TAB_VIEWS;
-    const buttons = Array.from(bar.querySelectorAll(".tab-btn"));
+function bindLiquidGlassTabBar({
+  bar = document.querySelector(".tab-bar"),
+  thumb = document.getElementById("tabThumb"),
+  views = TAB_VIEWS,
+  getActiveView = () => appState.view,
+  onSelectView = (v) => setView(v),
+  isCenterCircleView = (v) => v === "workouts",
+} = {}) {
+  if (!bar || !thumb) return;
+  const buttons = Array.from(bar.querySelectorAll(".tab-btn"));
+  if (!buttons.length) return;
 
-    const SCRUB_THRESHOLD_PX = 8;
-    const VERTICAL_ABORT_PX = 34;
-    const VERTICAL_ABORT_RATIO = 2.2;
-    const HAPTIC_THROTTLE_MS = 55;
-    const CLICK_SUPPRESS_MS = 450;
+  const SCRUB_THRESHOLD_PX = 8;
+  const VERTICAL_ABORT_PX = 34;
+  const VERTICAL_ABORT_RATIO = 2.2;
+  const HAPTIC_THROTTLE_MS = 55;
+  const CLICK_SUPPRESS_MS = 450;
 
-    let mode = null; // null | "touch" | "mouse"
-    let activeId = null;
-    let rafId = null;
-    let pendingX = 0;
-    let pendingY = 0;
-    let barRect = null;
-    let btnMetrics = [];
-    let dragThumbWidth = 0;
-    let startX = 0;
-    let startY = 0;
-    let startIdx = 0;
-    let startTime = 0;
-    let lastHoverIdx = 0;
-    let didScrub = false;
-    let visualDragging = false;
-    let lastHapticAt = 0;
-    let lastHandledGestureAt = -1000;
+  let mode = null; // null | "touch" | "mouse"
+  let activeId = null;
+  let rafId = null;
+  let pendingX = 0;
+  let pendingY = 0;
+  let barRect = null;
+  let btnMetrics = [];
+  let dragThumbWidth = 0;
+  let startX = 0;
+  let startY = 0;
+  let startIdx = 0;
+  let startTime = 0;
+  let lastHoverIdx = 0;
+  let didScrub = false;
+  let visualDragging = false;
+  let lastHapticAt = 0;
+  let lastHandledGestureAt = -1000;
 
-    const clamp = (val, min, max) => Math.max(min, Math.min(max, val));
+  const clamp = (val, min, max) => Math.max(min, Math.min(max, val));
 
-    const findTouchById = (list, id) => {
-      if (!list) return null;
-      for (let i = 0; i < list.length; i += 1) {
-        if (list[i].identifier === id) return list[i];
+  const findTouchById = (list, id) => {
+    if (!list) return null;
+    for (let i = 0; i < list.length; i += 1) {
+      if (list[i].identifier === id) return list[i];
+    }
+    return null;
+  };
+
+  const measureButtons = () => {
+    barRect = bar.getBoundingClientRect();
+    btnMetrics = buttons.map((b) => ({
+      view: b.dataset.view,
+      left: b.offsetLeft,
+      width: b.offsetWidth,
+      center: b.offsetLeft + b.offsetWidth / 2,
+    }));
+    const regularBtn = btnMetrics.find((m) => !isCenterCircleView(m.view) && m.width > 0);
+    dragThumbWidth = regularBtn ? regularBtn.width : 68;
+  };
+
+  const idxForClientX = (clientX, metrics = btnMetrics, rect = barRect) => {
+    if (!metrics.length) return 0;
+    const localX = clientX - (rect ? rect.left : 0);
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < metrics.length; i += 1) {
+      const d = Math.abs(localX - metrics[i].center);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
       }
-      return null;
-    };
+    }
+    return bestIdx;
+  };
 
-    const measureButtons = () => {
-      barRect = bar.getBoundingClientRect();
-      btnMetrics = buttons.map((b) => ({
-        view: b.dataset.view,
-        left: b.offsetLeft,
-        width: b.offsetWidth,
-        center: b.offsetLeft + b.offsetWidth / 2,
-      }));
-      const regularBtn = btnMetrics.find((m) => m.view !== "workouts" && m.width > 0);
-      dragThumbWidth = regularBtn ? regularBtn.width : 68;
-    };
+  const setHover = (idx) => {
+    buttons.forEach((b, i) => b.classList.toggle("is-hovered", i === idx));
+  };
 
-    const idxForClientX = (clientX, metrics = btnMetrics, rect = barRect) => {
-      if (!metrics.length) return 0;
-      const localX = clientX - (rect ? rect.left : 0);
-      let bestIdx = 0;
-      let bestDist = Infinity;
-      for (let i = 0; i < metrics.length; i += 1) {
-        const d = Math.abs(localX - metrics[i].center);
-        if (d < bestDist) {
-          bestDist = d;
-          bestIdx = i;
-        }
-      }
-      return bestIdx;
-    };
+  const clearHover = () => {
+    buttons.forEach((b) => b.classList.remove("is-hovered"));
+  };
 
-    const setHover = (idx) => {
-      buttons.forEach((b, i) => b.classList.toggle("is-hovered", i === idx));
-    };
+  const maybeTickHaptic = () => {
+    const now = performance.now();
+    if (now - lastHapticAt >= HAPTIC_THROTTLE_MS) {
+      lastHapticAt = now;
+      triggerHaptic("light");
+    }
+  };
 
-    const clearHover = () => {
-      buttons.forEach((b) => b.classList.remove("is-hovered"));
-    };
+  const enterVisualDrag = () => {
+    if (visualDragging) return;
+    visualDragging = true;
+    appState.tabBarDragging = true;
+    bar.classList.add("is-dragging");
+    thumb.classList.add("is-dragging");
+  };
 
-    const maybeTickHaptic = () => {
-      const now = performance.now();
-      if (now - lastHapticAt >= HAPTIC_THROTTLE_MS) {
-        lastHapticAt = now;
-        triggerHaptic("light");
-      }
-    };
+  const detachAllWindowListeners = () => {
+    window.removeEventListener("touchmove", onWindowTouchMove);
+    window.removeEventListener("touchend", onWindowTouchEnd);
+    window.removeEventListener("touchcancel", onWindowTouchCancel);
+    window.removeEventListener("pointermove", onWindowMouseMove);
+    window.removeEventListener("pointerup", onWindowMouseUp);
+    window.removeEventListener("pointercancel", onWindowMouseCancel);
+  };
 
-    const enterVisualDrag = () => {
-      if (visualDragging) return;
-      visualDragging = true;
-      appState.tabBarDragging = true;
-      bar.classList.add("is-dragging");
-      thumb.classList.add("is-dragging");
-    };
-
-    const detachAllWindowListeners = () => {
-      window.removeEventListener("touchmove", onWindowTouchMove);
-      window.removeEventListener("touchend", onWindowTouchEnd);
-      window.removeEventListener("touchcancel", onWindowTouchCancel);
-      window.removeEventListener("pointermove", onWindowMouseMove);
-      window.removeEventListener("pointerup", onWindowMouseUp);
-      window.removeEventListener("pointercancel", onWindowMouseCancel);
-    };
-
-    const resetVisualState = () => {
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
-      mode = null;
-      activeId = null;
-      didScrub = false;
-      visualDragging = false;
-      appState.tabBarDragging = false;
-      detachAllWindowListeners();
-      bar.classList.remove("is-dragging");
-      thumb.classList.remove("is-dragging");
-      clearHover();
-    };
-
-    const finishDrag = (endX, cancelled = false, tapBtn = null) => {
-      if (mode === null) return;
-      const wasScrub = didScrub;
-      const sX = startX;
-      const sIdx = startIdx;
-      const sTime = startTime;
-      const metrics = btnMetrics;
-      const rect = barRect;
-      const fallbackX = pendingX;
-      const finalX = Number.isFinite(endX) ? endX : fallbackX;
-      const dx = finalX - sX;
-      const effectiveScrub = wasScrub || Math.abs(dx) >= SCRUB_THRESHOLD_PX;
-      const elapsed = performance.now() - sTime;
-
-      // Always unlock UI state BEFORE triggering navigation or positioning
-      resetVisualState();
-      lastHandledGestureAt = performance.now();
-
-      if (cancelled || !metrics.length) {
-        positionTabThumb(null);
-        return;
-      }
-
-      let targetIdx;
-      if (!effectiveScrub && tapBtn?.dataset?.view && views.includes(tapBtn.dataset.view)) {
-        targetIdx = views.indexOf(tapBtn.dataset.view);
-      } else {
-        targetIdx = idxForClientX(finalX, metrics, rect);
-      }
-      if (effectiveScrub && Math.abs(dx) >= 28 && elapsed < 320 && targetIdx === sIdx) {
-        targetIdx = clamp(sIdx + (dx > 0 ? 1 : -1), 0, views.length - 1);
-      }
-
-      const nextView = views[targetIdx];
-      if (nextView && nextView !== appState.view) {
-        triggerHaptic("light");
-        setView(nextView);
-      } else {
-        positionTabThumb(null);
-        if (!effectiveScrub && (window.scrollY || 0) > 8) {
-          window.scrollTo({ top: 0, behavior: "smooth" });
-        }
-      }
-    };
-
-    const applyFrame = () => {
+  const resetVisualState = () => {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
       rafId = null;
-      if (mode === null || !barRect || !btnMetrics.length) return;
-      const dx = pendingX - startX;
-      const dy = pendingY - startY;
+    }
+    mode = null;
+    activeId = null;
+    didScrub = false;
+    visualDragging = false;
+    appState.tabBarDragging = false;
+    detachAllWindowListeners();
+    bar.classList.remove("is-dragging");
+    thumb.classList.remove("is-dragging");
+    clearHover();
+  };
 
-      if (!didScrub) {
-        if (Math.abs(dy) > VERTICAL_ABORT_PX && Math.abs(dy) > Math.abs(dx) * VERTICAL_ABORT_RATIO) {
-          finishDrag(null, true);
-          return;
-        }
-        if (Math.abs(dx) >= SCRUB_THRESHOLD_PX) {
-          didScrub = true;
-          enterVisualDrag();
-        } else {
-          return;
-        }
-      }
+  const finishDrag = (endX, cancelled = false, tapBtn = null) => {
+    if (mode === null) return;
+    const wasScrub = didScrub;
+    const sX = startX;
+    const sIdx = startIdx;
+    const sTime = startTime;
+    const metrics = btnMetrics;
+    const rect = barRect;
+    const fallbackX = pendingX;
+    const finalX = Number.isFinite(endX) ? endX : fallbackX;
+    const dx = finalX - sX;
+    const effectiveScrub = wasScrub || Math.abs(dx) >= SCRUB_THRESHOLD_PX;
+    const elapsed = performance.now() - sTime;
 
-      const hoverIdx = idxForClientX(pendingX);
-      const hoverMeta = btnMetrics[hoverIdx];
-      if (hoverIdx !== lastHoverIdx) {
-        lastHoverIdx = hoverIdx;
-        setHover(hoverIdx);
-        maybeTickHaptic();
-      }
+    resetVisualState();
+    lastHandledGestureAt = performance.now();
 
-      if (hoverMeta.view === "workouts") {
-        thumb.classList.add("is-hidden");
-      } else {
-        const localX = pendingX - barRect.left - dragThumbWidth / 2;
-        const firstLeft = btnMetrics[0].left;
-        const lastSlot = btnMetrics[btnMetrics.length - 1];
-        const lastLeft = lastSlot.left + lastSlot.width - dragThumbWidth;
-        const damped =
-          localX < firstLeft
-            ? firstLeft + (localX - firstLeft) * 0.22
-            : localX > lastLeft
-            ? lastLeft + (localX - lastLeft) * 0.22
-            : localX;
-        positionTabThumb(damped, dragThumbWidth);
-      }
-    };
+    if (cancelled || !metrics.length) {
+      positionTabThumb(null);
+      return;
+    }
 
-    const onWindowTouchMove = (ev) => {
-      if (mode !== "touch") return;
-      const t = findTouchById(ev.touches, activeId);
-      if (!t) {
-        finishDrag(pendingX, false);
-        return;
-      }
-      pendingX = t.clientX;
-      pendingY = t.clientY;
-      if (ev.cancelable) ev.preventDefault();
-      if (rafId === null) {
-        rafId = requestAnimationFrame(applyFrame);
-      }
-    };
+    let targetIdx;
+    if (!effectiveScrub && tapBtn?.dataset?.view && views.includes(tapBtn.dataset.view)) {
+      targetIdx = views.indexOf(tapBtn.dataset.view);
+    } else {
+      targetIdx = idxForClientX(finalX, metrics, rect);
+    }
+    if (effectiveScrub && Math.abs(dx) >= 28 && elapsed < 320 && targetIdx === sIdx) {
+      targetIdx = clamp(sIdx + (dx > 0 ? 1 : -1), 0, views.length - 1);
+    }
 
-    const onWindowTouchEnd = (ev) => {
-      if (mode !== "touch") return;
-      const ended = findTouchById(ev.changedTouches, activeId);
-      if (ended) {
-        finishDrag(ended.clientX, false, !didScrub ? ev.target?.closest?.(".tab-btn") : null);
-      } else if (!ev.touches || ev.touches.length === 0) {
-        finishDrag(pendingX, false);
+    const nextView = views[targetIdx];
+    const currentView = getActiveView();
+    if (nextView && nextView !== currentView) {
+      triggerHaptic("light");
+      onSelectView(nextView);
+    } else {
+      positionTabThumb(null);
+      if (!effectiveScrub && (window.scrollY || 0) > 8) {
+        window.scrollTo({ top: 0, behavior: "smooth" });
       }
-    };
+    }
+  };
 
-    const onWindowTouchCancel = (ev) => {
-      if (mode !== "touch") return;
-      if (findTouchById(ev.changedTouches, activeId) || !ev.touches || ev.touches.length === 0) {
+  const applyFrame = () => {
+    rafId = null;
+    if (mode === null || !barRect || !btnMetrics.length) return;
+    const dx = pendingX - startX;
+    const dy = pendingY - startY;
+
+    if (!didScrub) {
+      if (Math.abs(dy) > VERTICAL_ABORT_PX && Math.abs(dy) > Math.abs(dx) * VERTICAL_ABORT_RATIO) {
         finishDrag(null, true);
-      }
-    };
-
-    const onWindowMouseMove = (ev) => {
-      if (mode !== "mouse" || ev.pointerId !== activeId) return;
-      if (ev.buttons === 0) {
-        finishDrag(ev.clientX, false);
         return;
       }
-      pendingX = ev.clientX;
-      pendingY = ev.clientY;
-      if (rafId === null) {
-        rafId = requestAnimationFrame(applyFrame);
+      if (Math.abs(dx) >= SCRUB_THRESHOLD_PX) {
+        didScrub = true;
+        enterVisualDrag();
+      } else {
+        return;
       }
-    };
+    }
 
-    const onWindowMouseUp = (ev) => {
-      if (mode !== "mouse" || ev.pointerId !== activeId) return;
-      finishDrag(ev.clientX, false, !didScrub ? ev.target?.closest?.(".tab-btn") : null);
-    };
+    const hoverIdx = idxForClientX(pendingX);
+    const hoverMeta = btnMetrics[hoverIdx];
+    if (hoverIdx !== lastHoverIdx) {
+      lastHoverIdx = hoverIdx;
+      setHover(hoverIdx);
+      maybeTickHaptic();
+    }
 
-    const onWindowMouseCancel = (ev) => {
-      if (mode !== "mouse" || ev.pointerId !== activeId) return;
+    if (isCenterCircleView(hoverMeta.view)) {
+      thumb.classList.add("is-hidden");
+    } else {
+      const localX = pendingX - barRect.left - dragThumbWidth / 2;
+      const firstLeft = btnMetrics[0].left;
+      const lastSlot = btnMetrics[btnMetrics.length - 1];
+      const lastLeft = lastSlot.left + lastSlot.width - dragThumbWidth;
+      const damped =
+        localX < firstLeft
+          ? firstLeft + (localX - firstLeft) * 0.22
+          : localX > lastLeft
+          ? lastLeft + (localX - lastLeft) * 0.22
+          : localX;
+      positionTabThumb(damped, dragThumbWidth);
+    }
+  };
+
+  const onWindowTouchMove = (ev) => {
+    if (mode !== "touch") return;
+    const t = findTouchById(ev.touches, activeId);
+    if (!t) {
+      finishDrag(pendingX, false);
+      return;
+    }
+    pendingX = t.clientX;
+    pendingY = t.clientY;
+    if (ev.cancelable) ev.preventDefault();
+    if (rafId === null) {
+      rafId = requestAnimationFrame(applyFrame);
+    }
+  };
+
+  const onWindowTouchEnd = (ev) => {
+    if (mode !== "touch") return;
+    const ended = findTouchById(ev.changedTouches, activeId);
+    if (ended) {
+      finishDrag(ended.clientX, false, !didScrub ? ev.target?.closest?.(".tab-btn") : null);
+    } else if (!ev.touches || ev.touches.length === 0) {
+      finishDrag(pendingX, false);
+    }
+  };
+
+  const onWindowTouchCancel = (ev) => {
+    if (mode !== "touch") return;
+    if (findTouchById(ev.changedTouches, activeId) || !ev.touches || ev.touches.length === 0) {
       finishDrag(null, true);
-    };
+    }
+  };
 
-    buttons.forEach((btn) => {
-      btn.addEventListener("click", (ev) => {
-        if (performance.now() - lastHandledGestureAt < CLICK_SUPPRESS_MS) {
-          ev.preventDefault();
-          return;
-        }
-        setView(btn.dataset.view);
-      });
+  const onWindowMouseMove = (ev) => {
+    if (mode !== "mouse" || ev.pointerId !== activeId) return;
+    if (ev.buttons === 0) {
+      finishDrag(ev.clientX, false);
+      return;
+    }
+    pendingX = ev.clientX;
+    pendingY = ev.clientY;
+    if (rafId === null) {
+      rafId = requestAnimationFrame(applyFrame);
+    }
+  };
+
+  const onWindowMouseUp = (ev) => {
+    if (mode !== "mouse" || ev.pointerId !== activeId) return;
+    finishDrag(ev.clientX, false, !didScrub ? ev.target?.closest?.(".tab-btn") : null);
+  };
+
+  const onWindowMouseCancel = (ev) => {
+    if (mode !== "mouse" || ev.pointerId !== activeId) return;
+    finishDrag(null, true);
+  };
+
+  buttons.forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      if (performance.now() - lastHandledGestureAt < CLICK_SUPPRESS_MS) {
+        ev.preventDefault();
+        return;
+      }
+      onSelectView(btn.dataset.view);
     });
+  });
 
-    bar.addEventListener(
-      "touchstart",
-      (ev) => {
-        if (ev.touches.length === 1 && mode !== null) {
-          resetVisualState();
-        }
-        if (mode === "touch" && ev.touches.length > 1) return;
-        if (mode === "mouse") resetVisualState();
+  bar.addEventListener(
+    "touchstart",
+    (ev) => {
+      if (ev.touches.length === 1 && mode !== null) {
+        resetVisualState();
+      }
+      if (mode === "touch" && ev.touches.length > 1) return;
+      if (mode === "mouse") resetVisualState();
 
-        const touch = ev.touches.length === 1 ? ev.touches[0] : ev.changedTouches[0];
-        if (!touch) return;
-
-        measureButtons();
-        if (!btnMetrics.length) return;
-
-        mode = "touch";
-        activeId = touch.identifier;
-        startX = touch.clientX;
-        startY = touch.clientY;
-        pendingX = touch.clientX;
-        pendingY = touch.clientY;
-        startIdx = Math.max(0, views.indexOf(appState.view));
-        startTime = performance.now();
-        lastHoverIdx = startIdx;
-        didScrub = false;
-        visualDragging = false;
-
-        window.addEventListener("touchmove", onWindowTouchMove, { passive: false });
-        window.addEventListener("touchend", onWindowTouchEnd, { passive: true });
-        window.addEventListener("touchcancel", onWindowTouchCancel, { passive: true });
-      },
-      { passive: true }
-    );
-
-    bar.addEventListener("pointerdown", (ev) => {
-      if (ev.pointerType !== "mouse" && ev.pointerType !== "pen") return;
-      if (ev.pointerType === "mouse" && ev.button !== 0) return;
-      if (mode !== null) resetVisualState();
+      const touch = ev.touches.length === 1 ? ev.touches[0] : ev.changedTouches[0];
+      if (!touch) return;
 
       measureButtons();
       if (!btnMetrics.length) return;
 
-      mode = "mouse";
-      activeId = ev.pointerId;
-      startX = ev.clientX;
-      startY = ev.clientY;
-      pendingX = ev.clientX;
-      pendingY = ev.clientY;
-      startIdx = Math.max(0, views.indexOf(appState.view));
+      mode = "touch";
+      activeId = touch.identifier;
+      startX = touch.clientX;
+      startY = touch.clientY;
+      pendingX = touch.clientX;
+      pendingY = touch.clientY;
+      startIdx = Math.max(0, views.indexOf(getActiveView()));
       startTime = performance.now();
       lastHoverIdx = startIdx;
       didScrub = false;
       visualDragging = false;
 
-      window.addEventListener("pointermove", onWindowMouseMove);
-      window.addEventListener("pointerup", onWindowMouseUp);
-      window.addEventListener("pointercancel", onWindowMouseCancel);
-    });
+      window.addEventListener("touchmove", onWindowTouchMove, { passive: false });
+      window.addEventListener("touchend", onWindowTouchEnd, { passive: true });
+      window.addEventListener("touchcancel", onWindowTouchCancel, { passive: true });
+    },
+    { passive: true }
+  );
 
-    const cancelActiveGesture = () => {
-      if (mode !== null) {
-        resetVisualState();
-        positionTabThumb(null);
-      } else {
-        positionTabThumb(null);
-      }
-    };
+  bar.addEventListener("pointerdown", (ev) => {
+    if (ev.pointerType !== "mouse" && ev.pointerType !== "pen") return;
+    if (ev.pointerType === "mouse" && ev.button !== 0) return;
+    if (mode !== null) resetVisualState();
 
-    window.addEventListener("blur", cancelActiveGesture);
-    window.addEventListener("pagehide", cancelActiveGesture);
-    window.addEventListener("orientationchange", cancelActiveGesture);
-    window.addEventListener("resize", cancelActiveGesture);
-    window.visualViewport?.addEventListener("resize", cancelActiveGesture);
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "hidden" && mode !== null) {
-        resetVisualState();
-        positionTabThumb(null);
-      }
-    });
-  })();
+    measureButtons();
+    if (!btnMetrics.length) return;
 
-  document.getElementById("brandHomeBtn")?.addEventListener("click", () => setView("today"));
-  document.getElementById("settingsBtn")?.addEventListener("click", () => openSettingsSheet(false));
-  document.getElementById("stickyMiniRing")?.addEventListener("click", () => {
-    triggerHaptic("light");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    mode = "mouse";
+    activeId = ev.pointerId;
+    startX = ev.clientX;
+    startY = ev.clientY;
+    pendingX = ev.clientX;
+    pendingY = ev.clientY;
+    startIdx = Math.max(0, views.indexOf(getActiveView()));
+    startTime = performance.now();
+    lastHoverIdx = startIdx;
+    didScrub = false;
+    visualDragging = false;
+
+    window.addEventListener("pointermove", onWindowMouseMove);
+    window.addEventListener("pointerup", onWindowMouseUp);
+    window.addEventListener("pointercancel", onWindowMouseCancel);
   });
+
+  const cancelActiveGesture = () => {
+    if (mode !== null) {
+      resetVisualState();
+      positionTabThumb(null);
+    } else {
+      positionTabThumb(null);
+    }
+  };
+
+  window.addEventListener("blur", cancelActiveGesture);
+  window.addEventListener("pagehide", cancelActiveGesture);
+  window.addEventListener("orientationchange", cancelActiveGesture);
+  window.addEventListener("resize", cancelActiveGesture);
+  window.visualViewport?.addEventListener("resize", cancelActiveGesture);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden" && mode !== null) {
+      resetVisualState();
+      positionTabThumb(null);
+    }
+  });
+}
+
+function bindSharedModalEvents() {
   document.getElementById("sheetCloseBtn")?.addEventListener("click", closeSheet);
   const sheetBackdrop = document.getElementById("sheetBackdrop");
   const sheetBody = document.getElementById("sheetBody");
@@ -6125,8 +6538,6 @@ function bindEvents() {
     if (e.target.id === "sheetBackdrop") closeSheet();
   });
 
-  // Prevent iOS Safari touch-scroll chaining from L2 sheets to locked L1 background,
-  // while letting nested .picker-list inside the Exercise Picker scroll smoothly.
   let sheetLastTouchY = 0;
   sheetBackdrop.addEventListener(
     "touchstart",
@@ -6194,6 +6605,16 @@ function bindEvents() {
       closeLiveWorkoutOverlay();
     }
   });
+}
+
+function bindWebV1Events() {
+  bindLiquidGlassTabBar();
+  document.getElementById("brandHomeBtn")?.addEventListener("click", () => setView("today"));
+  document.getElementById("settingsBtn")?.addEventListener("click", () => openSettingsSheet(false));
+  document.getElementById("stickyMiniRing")?.addEventListener("click", () => {
+    triggerHaptic("light");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
 
   const handleWakeCheck = () => {
     checkMidnightRollover();
@@ -6213,15 +6634,17 @@ function bindEvents() {
   window.addEventListener("pageshow", checkMidnightRollover);
 }
 
-
 if ("serviceWorker" in navigator && !isNativeCapacitor()) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   });
 }
 
-applyTheme(localStorage.getItem(STORAGE_THEME_KEY) || "light");
-readInitialUrlState();
-bindPasscodeGate();
-bindEvents();
+applyTheme(getThemePref());
+bindSharedModalEvents();
+if (!isNativeCapacitor()) {
+  readInitialUrlState();
+  bindPasscodeGate();
+  bindWebV1Events();
+}
 initApp();

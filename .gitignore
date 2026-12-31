@@ -9,4 +9,6 @@ mobile/node_modules/
 mobile/www/
 mobile/ios/App/Pods/
 mobile/ios/DerivedData/
+**/GoogleService-Info.plist
+GoogleService-Info.plist
 *.xcuserstate
